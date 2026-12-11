@@ -1,0 +1,25 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install
+        run: python -m pip install -e ".[dev,collector,market-making]" -r collector/requirements.txt
+      - name: Test
+        run: python -m pytest -q tests collector
+      - name: Demo on the bundled sample
+        run: |
+          python scripts/run_forecast.py --data sample_data --start 2026-12-01T14:45:10Z --split 2026-12-01T14:49:30Z --end 2026-12-01T14:51:30Z --out data/sample_run
+          python scripts/forecast_strategies.py --data sample_data --predictions data/sample_run/predictions.parquet --start 2026-12-01T14:49:30Z --end 2026-12-01T14:50:59Z --out data/sample_run/strategies.csv
