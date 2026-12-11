@@ -1,0 +1,72 @@
+2026-12-11 16:55:13,405 : WARNING : cryptofeed.exchanges.okx : OKX: could not read the OPTION underlyings (Cannot connect to host www.okx.com:443 ssl:default [Domain name not found]) - requesting BTC-USD, ETH-USD only
+2026-12-11 16:55:13,406 : ERROR : cryptofeed.exchange : BYBIT: Failed to parse symbol information: Cannot connect to host api.bybit.com:443 ssl:default [Domain name not found]
+Traceback (most recent call last):
+  File "/tmp/cfv/lib/python3.13/site-packages/aiohttp/resolver.py", line 135, in resolve
+    resp = await self._resolver.getaddrinfo(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<5 lines>...
+    )
+    ^
+aiodns.error.DNSError: (4, 'Domain name not found')
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/tmp/cfv/lib/python3.13/site-packages/aiohttp/connector.py", line 1592, in _create_direct_connection
+    hosts = await self._resolve_host(host, port, traces=traces)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/cfv/lib/python3.13/site-packages/aiohttp/connector.py", line 1202, in _resolve_host
+    return await asyncio.shield(resolved_host_task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/cfv/lib/python3.13/site-packages/aiohttp/connector.py", line 1592, in _create_direct_connection
+    hosts = await self._resolve_host(host, port, traces=traces)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/cfv/lib/python3.13/site-packages/aiohttp/connector.py", line 1170, in _resolve_host
+    await future
+  File "/tmp/cfv/lib/python3.13/site-packages/aiohttp/connector.py", line 1233, in _resolve_host_with_throttle
+    addrs = await self._resolver.resolve(host, port, family=self._family)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/cfv/lib/python3.13/site-packages/aiohttp/resolver.py", line 154, in resolve
+    raise OSError(None, msg) from exc
+OSError: [Errno None] Domain name not found
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/tmp/cfv/lib/python3.13/site-packages/cryptofeed/exchange.py", line 137, in load_symbols
+    data = await cls._fetch_symbol_data(conn)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/cfv/lib/python3.13/site-packages/cryptofeed/exchange.py", line 119, in _fetch_symbol_data
+    fetched = await cls._await_symbol_fetch(asyncio.gather(*[conn.read(a) for a in addr]), addr)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/cfv/lib/python3.13/site-packages/cryptofeed/exchange.py", line 106, in _await_symbol_fetch
+    return task.result()
+           ~~~~~~~~~~~^^
+  File "/tmp/cfv/lib/python3.13/site-packages/cryptofeed/exchange.py", line 95, in fetch
+    return await awaitable
+           ^^^^^^^^^^^^^^^
+  File "/tmp/cfv/lib/python3.13/site-packages/cryptofeed/connection.py", line 187, in read
+    async with self.conn.get(address, headers=header, params=params, proxy=self.proxy) as response:
+               ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/cfv/lib/python3.13/site-packages/aiohttp/client.py", line 1756, in __aenter__
+    self._resp: _RetType_co = await self._coro
+                              ^^^^^^^^^^^^^^^^
+  File "/tmp/cfv/lib/python3.13/site-packages/aiohttp/client.py", line 900, in _request
+    resp = await handler(req)
+           ^^^^^^^^^^^^^^^^^^
+  File "/tmp/cfv/lib/python3.13/site-packages/aiohttp/client.py", line 854, in _connect_and_send_request
+    conn = await self._connector.connect(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        req, traces=traces, timeout=real_timeout
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/tmp/cfv/lib/python3.13/site-packages/aiohttp/connector.py", line 665, in connect
+    proto = await self._create_connection(req, traces, timeout)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/cfv/lib/python3.13/site-packages/aiohttp/connector.py", line 1263, in _create_connection
+    _, proto = await self._create_direct_connection(req, traces, timeout)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/cfv/lib/python3.13/site-packages/aiohttp/connector.py", line 1598, in _create_direct_connection
+    raise ClientConnectorDNSError(req.connection_key, exc) from exc
+aiohttp.client_exceptions.ClientConnectorDNSError: Cannot connect to host api.bybit.com:443 ssl:default [Domain name not found]
