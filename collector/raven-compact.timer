@@ -1,0 +1,10 @@
+# Runs raven-compact.service every hour, at 10 minutes past.
+[Unit]
+Description=Raven: hourly compaction of Parquet files
+
+[Timer]
+OnCalendar=*-*-* *:10:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

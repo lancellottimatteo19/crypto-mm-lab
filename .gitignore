@@ -1,0 +1,19 @@
+# Raw market data and logs stay on the server, never in git
+data/
+logs/
+*.parquet
+!sample_data/**/*.parquet
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+*.egg-info/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,50 @@
+# Collector settings. Relative paths start from the folder the collector runs in
+# (/home/raven/collector on the server).
+data_dir: /home/raven/data   # market data, kept apart from the code
+log_dir: ./logs
+flush_seconds: 60        # write to disk every minute: at most one minute lost on a crash
+rotate_hours: 23         # Binance drops every connection at 24 h: replace it earlier
+rotate_overlap_s: 5      # during a rotation, old and new connection overlap this long
+silence_timeout_s: 30    # reconnect if a connection delivers nothing for this long
+snapshot_every_s: 600    # a REST book snapshot every 10 minutes, to rebuild the book offline
+clock_url: https://api.binance.com/api/v3/time   # clock-offset check, once a minute
+
+# One entry per WebSocket address. `copies: 2` = two identical connections always open;
+# if one drops the other keeps delivering, and the duplicates are dropped.
+feeds:
+  - name: spot
+    venue: binance_spot
+    symbol: BTCUSDT
+    url: wss://stream.binance.com:9443/stream
+    streams: [btcusdt@bookTicker, btcusdt@aggTrade, btcusdt@depth@100ms]
+    snapshot_url: https://api.binance.com/api/v3/depth?symbol=BTCUSDT&limit=1000
+    # network stalls hit one connection at a time: with two copies the faster one wins
+    copies: 2
+
+  # USD-M futures: since 2026-04 public streams are split by routed path
+  # (/public and /market). A stream on the wrong path delivers nothing, silently.
+  #
+  # bookTicker and depth used to share one connection ("perp_public"), which dropped
+  # 7 times in 3.5 hours on 30 Nov 2026. They now have separate connections, so we can
+  # measure whether depth is more stable on its own (count drops in connections.csv).
+  - name: perp_book
+    venue: binance_um
+    symbol: BTCUSDT
+    url: wss://fstream.binance.com/public/stream
+    streams: [btcusdt@bookTicker]
+    copies: 2
+
+  - name: perp_depth
+    venue: binance_um
+    symbol: BTCUSDT
+    url: wss://fstream.binance.com/public/stream
+    streams: [btcusdt@depth@100ms]
+    snapshot_url: https://fapi.binance.com/fapi/v1/depth?symbol=BTCUSDT&limit=1000
+    copies: 2
+
+  - name: perp_market
+    venue: binance_um
+    symbol: BTCUSDT
+    url: wss://fstream.binance.com/market/stream
+    streams: [btcusdt@aggTrade, btcusdt@markPrice@1s, btcusdt@forceOrder]
+    copies: 2

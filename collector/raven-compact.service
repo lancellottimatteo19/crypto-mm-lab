@@ -1,0 +1,15 @@
+# One run of the hourly compaction (started by raven-compact.timer).
+[Unit]
+Description=Raven: merge finished hours of Parquet files
+
+[Service]
+Type=oneshot
+User=raven
+WorkingDirectory=/home/raven/collector
+ExecStart=/home/raven/collector/.venv/bin/python compact.py /home/raven/data
+# low priority: never slow down the collector
+Nice=10
+IOSchedulingClass=idle
+# hard memory cap: if a merge ever needs more, only this run is killed, never the
+# collectors (3 Dec 2026: an uncapped run used 2.5 GB and the kernel had to step in)
+MemoryMax=800M

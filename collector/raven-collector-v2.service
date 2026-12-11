@@ -1,0 +1,20 @@
+# systemd unit of the collector (version 2, installed 30 Nov 2026).
+# Code, Python environment and logs in /home/raven/collector; data in /home/raven/data.
+# Runs as the dedicated, non-root user "raven".
+# (The name "-v2" lets it run next to the first version during an update without a gap.)
+[Unit]
+Description=Raven BTC market-data collector (v2)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=raven
+WorkingDirectory=/home/raven/collector
+ExecStart=/home/raven/collector/.venv/bin/python collector.py --config config.yaml
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

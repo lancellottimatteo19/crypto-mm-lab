@@ -1,0 +1,89 @@
+# Settings of the other-venues collector (venues.py, service raven-venues).
+# Data goes to the same folder as Binance, under venue=<name>; logs to their own folder.
+data_dir: /home/raven/data
+log_dir: ./logs-venues
+flush_seconds: 60
+silence_timeout_s: 60      # some venues are quiet for tens of seconds at night
+
+# One entry per WebSocket connection. `streams` = what it should deliver (health checks).
+feeds:
+  - name: bybit_spot
+    venue: bybit_spot
+    symbol: BTCUSDT
+    url: wss://stream.bybit.com/v5/public/spot
+    parser: bybit
+    # orderbook.1 = best bid/ask every 10 ms; orderbook.50 = 50 levels as snapshot + changes
+    subscribe: [{op: subscribe, args: [orderbook.1.BTCUSDT, orderbook.50.BTCUSDT, publicTrade.BTCUSDT]}]
+    ping: '{"op":"ping"}'
+    streams: [bbo, book, trade]
+
+  - name: bybit_linear
+    venue: bybit_linear
+    symbol: BTCUSDT
+    url: wss://stream.bybit.com/v5/public/linear
+    parser: bybit
+    # perpetual: best bid/ask, trades, funding + mark/index (tickers), liquidations
+    subscribe: [{op: subscribe, args: [orderbook.1.BTCUSDT, publicTrade.BTCUSDT, tickers.BTCUSDT,
+                                       allLiquidation.BTCUSDT]}]
+    ping: '{"op":"ping"}'
+    streams: [bbo, trade, funding, liquidation]
+
+  - name: okx_spot
+    venue: okx_spot
+    symbol: BTC-USDT
+    url: wss://ws.okx.com:8443/ws/v5/public
+    parser: okx
+    # books = 400 levels as snapshot + changes (linked by seqId/prevSeqId); books5 = 5 levels ready-made
+    subscribe: [{op: subscribe, args: [{channel: books, instId: BTC-USDT}, {channel: books5, instId: BTC-USDT},
+                                       {channel: bbo-tbt, instId: BTC-USDT}, {channel: trades, instId: BTC-USDT}]}]
+    ping: ping
+    streams: [book, book5, bbo, trade]
+
+  - name: okx_swap
+    venue: okx_swap
+    symbol: BTC-USDT-SWAP
+    url: wss://ws.okx.com:8443/ws/v5/public
+    parser: okx
+    # perpetual: best bid/ask, trades (in contracts of 0.01 BTC), funding, liquidations
+    subscribe: [{op: subscribe, args: [{channel: bbo-tbt, instId: BTC-USDT-SWAP}, {channel: trades, instId: BTC-USDT-SWAP},
+                                       {channel: funding-rate, instId: BTC-USDT-SWAP},
+                                       {channel: liquidation-orders, instType: SWAP}]}]
+    ping: ping
+    streams: [bbo, trade, funding, liquidation]
+
+  - name: bitget_spot
+    venue: bitget_spot
+    symbol: BTCUSDT
+    url: wss://ws.bitget.com/v2/ws/public
+    parser: bitget
+    subscribe: [{op: subscribe, args: [{instType: SPOT, channel: books1, instId: BTCUSDT},
+                                       {instType: SPOT, channel: trade, instId: BTCUSDT}]}]
+    ping: ping
+    streams: [bbo, trade]
+
+  - name: coinbase
+    venue: coinbase
+    symbol: BTC-USD
+    url: wss://ws-feed.exchange.coinbase.com
+    parser: coinbase
+    subscribe: [{type: subscribe, product_ids: [BTC-USD], channels: [ticker, matches]}]
+    streams: [bbo, trade]
+
+  - name: kraken
+    venue: kraken
+    symbol: BTC/USD
+    url: wss://ws.kraken.com/v2
+    parser: kraken
+    subscribe: [{method: subscribe, params: {channel: ticker, symbol: [BTC/USD], event_trigger: bbo}},
+                {method: subscribe, params: {channel: trade, symbol: [BTC/USD]}}]
+    streams: [bbo, trade]
+
+  - name: hyperliquid
+    venue: hyperliquid
+    symbol: BTC
+    url: wss://api.hyperliquid.xyz/ws
+    parser: hyperliquid
+    subscribe: [{method: subscribe, subscription: {type: bbo, coin: BTC}},
+                {method: subscribe, subscription: {type: trades, coin: BTC}}]
+    ping: '{"method":"ping"}'
+    streams: [bbo, trade]

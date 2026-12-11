@@ -1,0 +1,22 @@
+# systemd unit of the other-venues collector (venues.py). Independent of the Binance
+# collector: it can stop or crash without affecting raven-collector-v2.
+# Same code folder and Python environment; logs in /home/raven/collector/logs-venues.
+[Unit]
+Description=Raven: other BTC venues collector (Bybit, OKX, Bitget, Coinbase, Kraken, Hyperliquid)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=raven
+WorkingDirectory=/home/raven/collector
+ExecStart=/home/raven/collector/.venv/bin/python venues.py --config venues.yaml
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=30
+# never take memory or CPU away from the Binance collector
+MemoryMax=800M
+Nice=5
+
+[Install]
+WantedBy=multi-user.target
