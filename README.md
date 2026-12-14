@@ -31,7 +31,7 @@ distance above it. The full study, with every decision in order, is my Raven BTC
 
 | Folder | What it does | Origin |
 |---|---|---|
-| `collector/` | Live recorder: redundant WebSocket connections per stream, set-based deduplication keeping the earliest copy, safe file rotation, hourly compaction to Parquet. Binance spot and USD-M, plus Bybit, OKX, Bitget, Coinbase, Kraken and Hyperliquid in `venues.py` | Raven BTC challenge |
+| `collector/` | Live recorder: redundant WebSocket connections per stream, set-based deduplication keeping the earliest copy, safe file rotation, hourly compaction to Parquet. Binance spot and USD-M, plus Bybit, OKX, Bitget, Coinbase, Kraken and Hyperliquid in `venues.py`, and Deribit BTC options (tickers with implied vols and greeks, trades, index, DVOL) in `deribit_options.py` | Raven BTC challenge |
 | `src/raven/io.py`, `book.py`, `deepbook.py`, `quality.py` | Fast reader, order-book rebuild from snapshots and diffs (99.997% valid on spot), data-quality report | Raven |
 | `src/raven/features.py`, `model.py`, `flow.py`, `hawkes.py` | Features as of receive time, Ridge with purged and embargoed cross-validation, Hawkes order-flow intensity | Raven |
 | `src/raven/glft.py`, `as_calibration.py`, `queue_priority.py` | Avellaneda-Stoikov and GLFT quotes, fill-rate calibration, conservative queue position | Raven |

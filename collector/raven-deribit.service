@@ -1,0 +1,21 @@
+# systemd unit of the Deribit options recorder (deribit_options.py). Independent of the
+# Binance and venues collectors: own folder, own Python environment, own logs.
+[Unit]
+Description=Raven: Deribit BTC options recorder
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=raven
+WorkingDirectory=/home/raven/deribit
+ExecStart=/home/raven/deribit/.venv/bin/python deribit_options.py --config deribit.yaml
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=30
+# never take memory or CPU away from the other collectors
+MemoryMax=500M
+Nice=5
+
+[Install]
+WantedBy=multi-user.target

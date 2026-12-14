@@ -1,0 +1,17 @@
+# Settings of the Deribit options recorder (deribit_options.py, service raven-deribit).
+# Data goes to the same folder as the other collectors, under venue=deribit.
+url: wss://www.deribit.com/ws/api/v2
+data_dir: /home/raven/data
+log_dir: ./logs
+flush_seconds: 60
+silence_timeout_s: 30      # the index arrives every second and Deribit sends a heartbeat
+
+# which options to follow (their ticker, about once per second each)
+max_days: 92               # expiries up to ~3 months
+delta_min: 0.05            # keep 0.05 <= |delta| <= 0.95
+delta_max: 0.95
+reselect_every_s: 3600     # recheck every hour; options that leave stay until the end of the UTC day
+
+mark_every_s: 60           # whole-chain mark price + mark vol: one picture per minute
+heartbeat_s: 30            # Deribit checks the connection every 30 s
+subscribe_batch: 100       # channels per subscribe request
