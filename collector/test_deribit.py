@@ -76,3 +76,35 @@ def test_trades_marks_index_dvol_instruments():
                               "creation_timestamp": 1790000000000, "tick_size": 0.0001,
                               "contract_size": 1.0, "min_trade_amount": 0.1, "is_active": True})
     assert row["strike"] == 100000.0 and set(row) <= set(d.SCHEMAS["instruments"].names)
+
+
+def test_forward_delta_known_values():
+    # at the money, short expiry: call delta just above 0.5, put = call - 1
+    c = d.forward_delta(100.0, 100.0, 0.1, 0.5, True)
+    p = d.forward_delta(100.0, 100.0, 0.1, 0.5, False)
+    assert 0.5 < c < 0.55 and abs(c - p - 1) < 1e-12
+    # deep in / out of the money
+    assert d.forward_delta(100.0, 50.0, 0.1, 0.5, True) > 0.99
+    assert d.forward_delta(100.0, 200.0, 0.1, 0.5, True) < 0.01
+
+
+def test_select_strikes_by_expiry_and_delta():
+    now = 1_800_000_000_000_000                       # microseconds
+    day = 24 * 3600 * 1_000_000
+    soon, far = now + 30 * day, now + 200 * day
+    inst = {}
+    marks = {}
+    for k in (50_000, 90_000, 100_000, 110_000, 200_000):
+        for cp in ("call", "put"):
+            for exp, tag in ((soon, "S"), (far, "F")):
+                name = f"BTC-{tag}-{k}-{cp[0].upper()}"
+                inst[name] = {"strike": float(k), "expiry_ts": exp, "option_type": cp}
+                marks[name] = (now, 0.01, 0.5)
+    got = d.select_strikes(inst, marks, {soon: 100_000.0}, 100_000.0, now,
+                           max_days=92, delta_min=0.05, delta_max=0.95)
+    # only the near expiry; far strikes (50k, 200k) are outside the delta band
+    assert got == {f"BTC-S-{k}-{c}" for k in (90_000, 100_000, 110_000) for c in "CP"}
+    # an option without a mark is skipped; vol given in % works the same
+    marks_pct = {n: (now, 0.01, 50.0) for n in marks if n != "BTC-S-90000-C"}
+    got2 = d.select_strikes(inst, marks_pct, {}, 100_000.0, now, 92, 0.05, 0.95)
+    assert got2 == got - {"BTC-S-90000-C"}

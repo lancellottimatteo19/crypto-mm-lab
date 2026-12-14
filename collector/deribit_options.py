@@ -32,6 +32,8 @@ USAGE
 """
 from __future__ import annotations
 
+from math import erf, log, sqrt
+
 import pyarrow as pa
 
 import collector as base   # the Binance collector: Parquet sink, Dedupe, Stats, CsvLog...
@@ -162,3 +164,48 @@ def parse_instrument(i: dict) -> dict:
             "creation_ts": ms_to_us(i.get("creation_timestamp")), "tick_size": _f(i.get("tick_size")),
             "contract_size": _f(i.get("contract_size")),
             "min_trade_amount": _f(i.get("min_trade_amount")), "is_active": i.get("is_active")}
+
+
+# ============================================================================ which strikes to record
+US_PER_YEAR = 365 * 24 * 3600 * 1_000_000
+
+
+def forward_delta(forward: float, strike: float, years: float, vol: float, is_call: bool) -> float:
+    """Black-76 delta of an option on the forward (no discounting; rates are ~0 on Deribit).
+
+    Used only to CHOOSE strikes, so small differences with Deribit's own delta (which
+    also accounts for the premium being paid in BTC) do not matter.
+    """
+    if years <= 0 or vol <= 0:
+        itm = forward > strike if is_call else forward < strike
+        return (1.0 if itm else 0.0) * (1 if is_call else -1)
+    d1 = (log(forward / strike) + 0.5 * vol * vol * years) / (vol * sqrt(years))
+    n = 0.5 * (1 + erf(d1 / sqrt(2)))
+    return n if is_call else n - 1
+
+
+def select_strikes(instruments: dict[str, dict], marks: dict[str, tuple], forwards: dict[int, float],
+                   index_px: float, now_us: int, max_days: float, delta_min: float,
+                   delta_max: float) -> set[str]:
+    """Options with expiry within `max_days` and delta_min <= |delta| <= delta_max.
+
+    instruments: {name: row of the instruments table}
+    marks:       {name: (ts, mark_px, mark_iv)} from the whole-chain mark channel
+    forwards:    {expiry_ts: underlying price of that expiry}, from tickers already received;
+                 when missing, the index price is used (close enough to choose strikes).
+    """
+    chosen = set()
+    for name, info in instruments.items():
+        expiry, strike = info.get("expiry_ts"), info.get("strike")
+        if not expiry or not strike or name not in marks:
+            continue
+        years = (expiry - now_us) / US_PER_YEAR
+        if years <= 0 or years * 365 > max_days:
+            continue
+        iv = marks[name][2]
+        iv = iv / 100 if iv > 5 else iv        # accept both 0.5 and 50 for 50 %
+        fwd = forwards.get(expiry) or index_px
+        delta = forward_delta(fwd, strike, years, iv, info.get("option_type") == "call")
+        if delta_min <= abs(delta) <= delta_max:
+            chosen.add(name)
+    return chosen
