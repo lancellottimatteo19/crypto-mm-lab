@@ -108,3 +108,111 @@ def test_select_strikes_by_expiry_and_delta():
     marks_pct = {n: (now, 0.01, 50.0) for n in marks if n != "BTC-S-90000-C"}
     got2 = d.select_strikes(inst, marks_pct, {}, 100_000.0, now, 92, 0.05, 0.95)
     assert got2 == got - {"BTC-S-90000-C"}
+
+
+# ---------------------------------------------------------------- the whole recorder against a fake Deribit
+def test_recorder_against_fake_deribit(tmp_path):
+    import asyncio
+    import json
+    import time
+
+    import pyarrow.dataset as ds
+    from websockets.asyncio.server import serve
+
+    now_ms = int(time.time() * 1000)
+    expiry = now_ms + 20 * 24 * 3600 * 1000
+    names = {k: f"BTC-X-{k}-C" for k in (50_000, 100_000, 300_000)}
+    instruments = [{"instrument_name": n, "kind": "option", "option_type": "call", "strike": float(k),
+                    "expiration_timestamp": expiry, "creation_timestamp": now_ms, "tick_size": 0.0001,
+                    "contract_size": 1.0, "min_trade_amount": 0.1, "is_active": True}
+                   for k, n in names.items()]
+    seen = {"connections": 0, "backfill": 0, "heartbeat_answers": 0, "ticker_subs": []}
+
+    def note(channel, data):
+        return json.dumps({"jsonrpc": "2.0", "method": "subscription",
+                           "params": {"channel": channel, "data": data}})
+
+    def trade(i):
+        return {"trade_id": str(i), "trade_seq": i, "timestamp": now_ms + i, "price": 0.05,
+                "amount": 1.0, "direction": "buy", "iv": 50.0, "mark_price": 0.05,
+                "index_price": 100_000.0, "instrument_name": names[100_000]}
+
+    async def handler(ws):
+        seen["connections"] += 1
+        first = seen["connections"] == 1
+        async for raw in ws:
+            m = json.loads(raw)
+            p, reply = m.get("params", {}), None
+            if m["method"] == "public/set_heartbeat":
+                reply = "ok"
+            elif m["method"] == "public/test":
+                seen["heartbeat_answers"] += 1
+                reply = {"version": "x"}
+            elif m["method"] == "public/get_instruments":
+                reply = instruments
+            elif m["method"] == "public/get_last_trades_by_currency_and_time":
+                seen["backfill"] += 1
+                reply = {"trades": [trade(2), trade(3)], "has_more": False}   # 2 again + 3 missed
+            elif m["method"] in ("public/subscribe", "public/unsubscribe"):
+                reply = p["channels"]
+            await ws.send(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": reply}))
+            if m["method"] == "public/set_heartbeat":
+                await ws.send(json.dumps({"jsonrpc": "2.0", "method": "heartbeat",
+                                          "params": {"type": "test_request"}}))
+            if m["method"] == "public/subscribe":
+                for ch in p["channels"]:
+                    if ch == "markprice.options.btc_usd":
+                        await ws.send(note(ch, [{"instrument_name": n, "timestamp": now_ms,
+                                                 "mark_price": 0.01, "iv": 0.5} for n in names.values()]))
+                    elif ch == "deribit_price_index.btc_usd":
+                        await ws.send(note(ch, {"index_name": "btc_usd", "price": 100_000.0,
+                                                "timestamp": now_ms}))
+                    elif ch == "deribit_volatility_index.btc_usd":
+                        await ws.send(note(ch, {"index_name": "btc_usd", "volatility": 50.0,
+                                                "timestamp": now_ms}))
+                    elif ch == "trades.option.BTC.100ms":
+                        await ws.send(note(ch, [trade(1), trade(2)] if first else [trade(4)]))
+                    elif ch.startswith("incremental_ticker."):
+                        seen["ticker_subs"].append(ch)
+                        n = ch.split(".", 1)[1]
+                        await ws.send(note(ch, dict(SNAPSHOT, instrument_name=n, timestamp=now_ms)))
+                        await ws.send(note(ch, dict(CHANGE, instrument_name=n, timestamp=now_ms + 1000)))
+                        if first:
+                            await ws.close()       # a drop: the recorder must reconnect and backfill
+
+    async def scenario():
+        async with serve(handler, "127.0.0.1", 0) as server:
+            port = server.sockets[0].getsockname()[1]
+            rec = d.DeribitRecorder({"url": f"ws://127.0.0.1:{port}", "data_dir": str(tmp_path / "data"),
+                                     "log_dir": str(tmp_path / "logs"), "mark_every_s": 0.2,
+                                     "silence_timeout_s": 5})
+            tasks = [asyncio.create_task(rec.connection_loop()), asyncio.create_task(rec.mark_writer())]
+            for _ in range(100):
+                await asyncio.sleep(0.1)
+                if seen["connections"] >= 2 and seen["backfill"] and len(seen["ticker_subs"]) >= 2:
+                    break
+            await asyncio.sleep(0.5)
+            for t in tasks:
+                t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            await rec.sink.flush()
+
+    asyncio.run(scenario())
+
+    def table(stream):
+        return ds.dataset(tmp_path / "data" / "venue=deribit" / f"stream={stream}",
+                          format="parquet").to_table().to_pandas()
+
+    assert seen["connections"] >= 2 and seen["backfill"] == 1 and seen["heartbeat_answers"] >= 1
+    # only the at-the-money strike is in the delta band; resubscribed after the reconnection
+    assert set(seen["ticker_subs"]) == {f"incremental_ticker.{names[100_000]}"}
+    trades = table("opt_trade")
+    assert sorted(trades["trade_id"]) == ["1", "2", "3", "4"]          # none lost, none twice
+    assert set(trades.loc[trades["trade_id"] == "3", "conn_id"]) == {"rest"}
+    tick = table("opt_ticker")
+    assert set(tick["symbol"]) == {names[100_000]}
+    assert len(tick) == 2                                               # the repeats after reconnect are dropped
+    assert tick.sort_values("ts_exchange").iloc[1]["ask_px"] == 0.052   # change row is complete
+    assert len(table("index")) == 1 and len(table("dvol")) == 1
+    assert set(table("opt_mark")["symbol"]) == set(names.values())
+    assert len(table("instruments")) == 3
