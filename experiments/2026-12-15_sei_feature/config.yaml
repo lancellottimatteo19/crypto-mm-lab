@@ -1,0 +1,21 @@
+# Question: do the six microstructure ideas add anything to the queue-imbalance ridge
+# for the spot mid 5 s and 30 s ahead?
+# Each variant = baseline + its columns. "all" = baseline + every column below.
+data: C:/Users/lance/OneDrive/RavenData
+cache: C:/Users/lance/raven_cache   # outside OneDrive and outside git
+
+dev: ["2026-11-30 14:00", "2026-12-04 10:00"]     # UTC, ends before the holdout
+fresh: ["2026-12-06 00:00", "2026-12-15 00:00"]   # UTC, never used; scored once with --fresh
+horizons: [5, 30]
+alpha: 1000                         # same ridge as the finalist
+cv: {folds: 5, embargo_s: 60, lookback_s: 1800}
+
+baseline: [s_qi, p_qi]
+variants:
+  basis: [basis_dev_5m, basis_z_5m, basis_dev_30m, basis_z_30m]
+  reversion: [s_ret_60s, s_signed_vol_15s]
+  quote_age: [s_bid_age_log, s_ask_age_log]
+  microprice: [s_micro_bps]
+  book_slope: [s_slope_imb, s_slope_log]
+  ofi_windows: [s_ofi_100ms, s_ofi_500ms, s_ofi_1s, s_ofi_5s, s_ofi_15s, s_ofi_30s, s_ofi_60s]
+  all6: all

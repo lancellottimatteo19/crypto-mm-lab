@@ -17,3 +17,7 @@ __pycache__/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Experiments: feature cache and run logs stay local
+cache/
+experiments/*/log.txt

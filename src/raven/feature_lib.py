@@ -1,0 +1,335 @@
+"""Library of features on the 1-second grid, with a cache per hour.
+
+Every feature lives here, once. An experiment only names the columns it wants
+(see experiments/*/config.yaml and scripts/run_experiment.py).
+
+Two kinds of feature
+    Block groups    read raw data for one hour (plus some history before it) and return
+                    one row per second of that hour. They are cached on disk per hour, so
+                    a group is computed once; the cache is keyed by the group's source
+                    code, so editing a group recomputes it automatically.
+    Grid features   computed on the full 1 s table from block columns (moving averages,
+                    past returns). Cheap, never cached.
+
+Causality: a value at second t only uses rows with ts_local <= t. The targets y_h are
+the only columns that look ahead (spot mid as seen h seconds later).
+
+To add a feature: write a function, decorate it with @block_group(...) or @grid_feature(...),
+list its column names. Nothing else changes.
+"""
+from __future__ import annotations
+
+import hashlib
+import inspect
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+import numpy as np
+import pandas as pd
+
+from . import io
+from .book import build_book
+from .features import HORIZONS, S, asof, window_sum
+
+HOUR = 3600 * S
+
+
+@dataclass
+class BlockGroup:
+    name: str
+    columns: tuple[str, ...]
+    func: Callable          # func(data, times) -> dict of column -> array (len(times))
+
+    @property
+    def version(self) -> str:
+        return hashlib.sha1(inspect.getsource(self.func).encode()).hexdigest()[:8]
+
+
+@dataclass
+class GridFeature:
+    name: str
+    columns: tuple[str, ...]
+    needs: tuple[str, ...]  # block columns it is computed from
+    func: Callable          # func(table) -> dict of column -> array
+    history_s: int          # seconds of grid history it needs before the first t
+
+
+BLOCK_GROUPS: dict[str, BlockGroup] = {}
+GRID_FEATURES: dict[str, GridFeature] = {}
+
+
+def block_group(name, columns):
+    def register(func):
+        BLOCK_GROUPS[name] = BlockGroup(name, tuple(columns), func)
+        return func
+    return register
+
+
+def grid_feature(name, columns, needs, history_s=0):
+    def register(func):
+        GRID_FEATURES[name] = GridFeature(name, tuple(columns), tuple(needs), func, history_s)
+        return func
+    return register
+
+
+# ---------------------------------------------------------------- helpers
+
+def _quotes(data, venue, start, end):
+    return io.load(data, venue, "bookTicker", int(start), int(end),
+                   columns=["bid_px", "bid_qty", "ask_px", "ask_qty"]).to_pandas()
+
+
+def _safe_div(a, b):
+    return np.divide(a, b, out=np.full(np.shape(a), np.nan, dtype=float), where=b != 0)
+
+
+def last_change_time(ts: np.ndarray, values: np.ndarray) -> np.ndarray:
+    """For each row, the ts_local of the last row where `values` changed (first row counts)."""
+    changed = np.r_[True, values[1:] != values[:-1]]
+    idx = np.maximum.accumulate(np.where(changed, np.arange(len(values)), 0))
+    return ts[idx]
+
+
+def l1_ofi(bid_px, bid_qty, ask_px, ask_qty) -> np.ndarray:
+    """Order-flow imbalance at the best between consecutive quotes (0 for the first row).
+
+    Bid flow: +new qty if the bid went up, change in qty if equal, -old qty if down.
+    Ask flow: the mirror image. OFI = bid flow - ask flow (Cont, Kukanov & Stoikov 2014).
+    """
+    out = np.zeros(len(bid_px))
+    if len(bid_px) < 2:
+        return out
+    pb, nb, pq, nq = bid_px[:-1], bid_px[1:], bid_qty[:-1], bid_qty[1:]
+    pa, na, paq, naq = ask_px[:-1], ask_px[1:], ask_qty[:-1], ask_qty[1:]
+    eb = np.where(nb > pb, nq, np.where(nb == pb, nq - pq, -pq))
+    ea = np.where(na < pa, naq, np.where(na == pa, naq - paq, -paq))
+    out[1:] = eb - ea
+    return out
+
+
+# ---------------------------------------------------------------- block groups
+
+@block_group("base", ["s_qi", "p_qi", "s_age", "p_age", "s_log_mid", "p_log_mid",
+                      *[f"y_{h}" for h in HORIZONS], *[f"label_age_{h}" for h in HORIZONS]])
+def _base(data, times):
+    """Queue imbalances (the baseline), quote ages, log mids and the targets."""
+    out = {}
+    end = times[-1] + S
+    for tag, venue in (("s", "binance_spot"), ("p", "binance_um")):
+        read_end = end + max(HORIZONS) * S + S if tag == "s" else end
+        q = _quotes(data, venue, times[0] - 120 * S, read_end)
+        ts = q["ts_local"].to_numpy()
+        bq, aq = q["bid_qty"].to_numpy(), q["ask_qty"].to_numpy()
+        mid = (q["bid_px"].to_numpy() + q["ask_px"].to_numpy()) / 2
+        out[f"{tag}_qi"] = asof(ts, _safe_div(bq - aq, bq + aq), times)
+        out[f"{tag}_age"] = (times - asof(ts, ts, times)) / S
+        out[f"{tag}_log_mid"] = np.log(asof(ts, mid, times))
+        if tag == "s":
+            for h in HORIZONS:
+                fut = times + h * S
+                out[f"y_{h}"] = (np.log(asof(ts, mid, fut)) - out["s_log_mid"]) * 1e4
+                out[f"label_age_{h}"] = (fut - asof(ts, ts, fut)) / S
+    return out
+
+
+@block_group("quote_age", ["s_bid_age_log", "s_ask_age_log"])
+def _quote_age(data, times):
+    """Idea 3: ms since the spot best bid / best ask price last changed, as log(1 + ms).
+
+    Uses 10 minutes of history; an older last change is capped at 10 minutes.
+    """
+    hist = 600 * S
+    q = _quotes(data, "binance_spot", times[0] - hist, times[-1] + S)
+    ts = q["ts_local"].to_numpy()
+    out = {}
+    for side in ("bid", "ask"):
+        changed_at = last_change_time(ts, q[f"{side}_px"].to_numpy()).astype(float)
+        last = asof(ts, changed_at, times)
+        age_ms = np.minimum((times - last) / 1e3, hist / 1e3)
+        out[f"s_{side}_age_log"] = np.log1p(age_ms)
+    return out
+
+
+@block_group("microprice", ["s_micro_bps"])
+def _microprice(data, times):
+    """Idea 4: spot microprice minus mid, in bp of the mid.
+
+    microprice = (bid * ask_qty + ask * bid_qty) / (bid_qty + ask_qty). Algebraically
+    it equals half the spread times the queue imbalance, so it overlaps with s_qi.
+    """
+    q = _quotes(data, "binance_spot", times[0] - 120 * S, times[-1] + S)
+    ts = q["ts_local"].to_numpy()
+    b, a = q["bid_px"].to_numpy(), q["ask_px"].to_numpy()
+    bq, aq = q["bid_qty"].to_numpy(), q["ask_qty"].to_numpy()
+    mid = (b + a) / 2
+    micro = _safe_div(b * aq + a * bq, bq + aq)
+    return {"s_micro_bps": asof(ts, (micro - mid) / mid * 1e4, times)}
+
+
+@block_group("trade_flow", ["s_signed_vol_15s"])
+def _trade_flow(data, times):
+    """Idea 2 (second half): buyer- minus seller-initiated spot quantity, last 15 s (BTC)."""
+    tr = io.load(data, "binance_spot", "aggTrade", int(times[0] - 20 * S), int(times[-1] + S),
+                 columns=["qty", "is_buyer_maker"]).to_pandas()
+    ts = tr["ts_local"].to_numpy()
+    signed = np.where(tr["is_buyer_maker"].to_numpy(), -1.0, 1.0) * tr["qty"].to_numpy()
+    return {"s_signed_vol_15s": window_sum(ts, signed, times, 15)}
+
+
+OFI_WINDOWS_S = (0.1, 0.5, 1, 5, 15, 30, 60)
+
+
+def _ofi_name(w):
+    return f"s_ofi_{int(w * 1000)}ms" if w < 1 else f"s_ofi_{int(w)}s"
+
+
+@block_group("ofi_windows", [_ofi_name(w) for w in OFI_WINDOWS_S])
+def _ofi_windows(data, times):
+    """Idea 6: best-level OFI of spot bookTicker summed over 100 ms ... 60 s (BTC)."""
+    q = _quotes(data, "binance_spot", times[0] - 65 * S, times[-1] + S)
+    ts = q["ts_local"].to_numpy()
+    ofi = l1_ofi(q["bid_px"].to_numpy(), q["bid_qty"].to_numpy(),
+                 q["ask_px"].to_numpy(), q["ask_qty"].to_numpy())
+    # the first quote read has no predecessor: its 0 is harmless, it is 65 s before times[0]
+    return {_ofi_name(w): window_sum(ts, ofi, times, w) for w in OFI_WINDOWS_S}
+
+
+BOOK_LEVELS = 10
+SNAPSHOT_EVERY_S = 600
+
+
+@block_group("book_slope", ["s_slope_imb", "s_slope_log"])
+def _book_slope(data, times):
+    """Idea 5: slope of the spot book over 10 levels.
+
+    Per side: slope = quantity on levels 1..10 / distance in bp from the mid to level 10
+    (BTC per bp: how much size a move of one bp eats). Features:
+        s_slope_imb  log(bid slope) - log(ask slope)   (> 0: thicker bid side)
+        s_slope_log  mean of the two log slopes          (overall depth)
+    NaN while the rebuilt book is not valid. The rebuild starts 11 minutes before the
+    hour, so a REST snapshot (every 10 min) has arrived before the first t.
+    """
+    start = times[0] - (SNAPSHOT_EVERY_S + 60) * S
+    book, _ = build_book(data, "binance_spot", int(start), int(times[-1] + S), levels=BOOK_LEVELS,
+                         sample_times=times)
+    nan = np.full(len(times), np.nan)
+    if book.empty:
+        return {"s_slope_imb": nan, "s_slope_log": nan.copy()}
+    L = BOOK_LEVELS
+    bp = book[[f"bid_px_{i}" for i in range(1, L + 1)]].to_numpy()
+    ap = book[[f"ask_px_{i}" for i in range(1, L + 1)]].to_numpy()
+    bq = book[[f"bid_qty_{i}" for i in range(1, L + 1)]].to_numpy()
+    aq = book[[f"ask_qty_{i}" for i in range(1, L + 1)]].to_numpy()
+    mid = (bp[:, 0] + ap[:, 0]) / 2
+    with np.errstate(invalid="ignore", divide="ignore"):
+        slope_b = bq.sum(axis=1) / ((mid - bp[:, -1]) / mid * 1e4)
+        slope_a = aq.sum(axis=1) / ((ap[:, -1] - mid) / mid * 1e4)
+        lb, la = np.log(slope_b), np.log(slope_a)
+    ok = book["book_valid"].to_numpy() & np.isfinite(lb) & np.isfinite(la)
+    imb = np.where(ok, lb - la, np.nan)
+    lvl = np.where(ok, (lb + la) / 2, np.nan)
+    ts = book["ts_local"].to_numpy()
+    return {"s_slope_imb": asof(ts, imb, times), "s_slope_log": asof(ts, lvl, times)}
+
+
+# ---------------------------------------------------------------- grid features
+
+BASIS_WINDOWS_S = (300, 1800)
+
+
+@grid_feature("basis", [f"basis_{k}_{w // 60}m" for w in BASIS_WINDOWS_S for k in ("dev", "z")],
+              needs=["s_log_mid", "p_log_mid", "s_age", "p_age"], history_s=max(BASIS_WINDOWS_S))
+def _basis(t):
+    """Idea 1: perp-spot basis (bp) against its own moving average over 5 and 30 min.
+
+    dev = basis - mean of the last W seconds; z = dev / std of the last W seconds.
+    Basis is NaN where a quote is older than 2 s; the window needs half its seconds.
+    """
+    fresh = (t["s_age"] <= 2) & (t["p_age"] <= 2)
+    basis = ((t["p_log_mid"] - t["s_log_mid"]) * 1e4).where(fresh)
+    out = {}
+    for w in BASIS_WINDOWS_S:
+        roll = basis.rolling(w, min_periods=w // 2)
+        dev = basis - roll.mean()
+        out[f"basis_dev_{w // 60}m"] = dev.to_numpy()
+        out[f"basis_z_{w // 60}m"] = (dev / roll.std()).to_numpy()
+    return out
+
+
+@grid_feature("past_return", ["s_ret_60s"], needs=["s_log_mid"], history_s=60)
+def _past_return(t):
+    """Idea 2 (first half): spot mid log return over the last 60 s, in bp."""
+    return {"s_ret_60s": ((t["s_log_mid"] - t["s_log_mid"].shift(60)) * 1e4).to_numpy()}
+
+
+# ---------------------------------------------------------------- building a table
+
+def column_owner() -> dict[str, tuple[str, str]]:
+    """column -> ("block" | "grid", group name)."""
+    own = {}
+    for g in BLOCK_GROUPS.values():
+        own.update({c: ("block", g.name) for c in g.columns})
+    for g in GRID_FEATURES.values():
+        own.update({c: ("grid", g.name) for c in g.columns})
+    return own
+
+
+def _block(data, group: BlockGroup, hour_start: int, cache_dir: Path | None, log) -> pd.DataFrame:
+    times = np.arange(hour_start, hour_start + HOUR, S, dtype=np.int64)
+    stamp = pd.Timestamp(hour_start, unit="us", tz="UTC").strftime("%Y%m%dT%H")
+    path = cache_dir / f"{group.name}_{group.version}" / f"{stamp}.parquet" if cache_dir else None
+    if path is not None and path.exists():
+        return pd.read_parquet(path)
+    t0 = time.time()
+    try:
+        cols = group.func(data, times)
+    except FileNotFoundError:
+        raise
+    except ValueError as err:              # e.g. no rows at all in this hour
+        log(f"  {group.name} {stamp}: no data ({err})")
+        cols = {c: np.full(len(times), np.nan) for c in group.columns}
+    frame = pd.DataFrame({"t": times, **{c: np.asarray(cols[c], float) for c in group.columns}})
+    # do not cache an hour that may still be filling up (the collector is still running)
+    if path is not None and hour_start + 2 * HOUR < int(time.time() * 1e6):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        frame.to_parquet(path, index=False)
+    log(f"  {group.name} {stamp}: computed in {time.time() - t0:.1f} s")
+    return frame
+
+
+def build_table(data, start, end, columns, cache_dir=None, log=print) -> pd.DataFrame:
+    """1 s table from start (incl.) to end (excl.) with the requested feature columns.
+
+    The base group (targets, ages, mids) is always included.
+    """
+    start, end = io.to_us(start) if isinstance(start, str) else start, \
+        io.to_us(end) if isinstance(end, str) else end
+    own = column_owner()
+    unknown = [c for c in columns if c not in own]
+    if unknown:
+        raise KeyError(f"unknown feature columns: {unknown}")
+    grids = sorted({own[c][1] for c in columns if own[c][0] == "grid"})
+    needed = set(BLOCK_GROUPS["base"].columns)
+    needed |= {c for c in columns if own[c][0] == "block"}
+    for g in grids:
+        needed |= set(GRID_FEATURES[g].needs)
+    blocks = ["base"] + sorted({own[c][1] for c in needed if own[c][1] != "base"})
+    history = max([0] + [GRID_FEATURES[g].history_s for g in grids])
+    first = (start - history * S) // HOUR * HOUR
+    hours = range(first, end, HOUR)
+    cache = Path(cache_dir) if cache_dir else None
+    table = None
+    for name in blocks:
+        log(f"group {name}: {len(hours)} hours")
+        part = pd.concat([_block(data, BLOCK_GROUPS[name], h, cache, log) for h in hours],
+                         ignore_index=True)
+        table = part if table is None else table.merge(part, on="t", how="left")
+    for g in grids:
+        for c, v in GRID_FEATURES[g].func(table).items():
+            table[c] = v
+    table = table.loc[(table["t"] >= start) & (table["t"] < end)].reset_index(drop=True)
+    keep = ["t"] + list(BLOCK_GROUPS["base"].columns) + [c for c in columns
+                                                         if c not in BLOCK_GROUPS["base"].columns]
+    return table[keep]
