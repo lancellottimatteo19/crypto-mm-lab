@@ -1,0 +1,16 @@
+# Question: does a 90% conformal interval around the 5 s spot forecast keep 90% coverage
+# on unseen data (6-15 Dec), and which recalibration keeps it there?
+# Run: python scripts/run_conformal.py experiments/2026-12-15_conformal
+data: C:/Users/lance/OneDrive/RavenData
+cache: C:/Users/lance/raven_cache   # same cache as the other experiments
+
+train: ["2026-11-30 14:00", "2026-12-03 10:00"]        # UTC, fit the ridge
+calibration: ["2026-12-03 10:00", "2026-12-04 10:00"]  # UTC, errors for the static interval; ends before the holdout
+fresh: ["2026-12-06 00:00", "2026-12-15 00:00"]        # UTC, never used; scored once
+
+horizon: 5
+baseline: [s_qi, p_qi]      # fixed beforehand, same as the finalist
+ridge_alpha: 1000
+alpha: 0.1                  # target miscoverage: 90% intervals
+rolling_window_s: 3600
+aci_gamma: 0.005            # step size of ACI, a common default
