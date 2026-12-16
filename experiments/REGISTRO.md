@@ -12,4 +12,5 @@ Variants tried so far count against us (more tries, more luck): keep the running
 
 | date | folder | question | variants × horizons | result (CV) | fresh period | decision |
 |---|---|---|---|---|---|---|
-| 2026-12-15 | 2026-12-15_sei_feature | Do 6 microstructure ideas add to the queue-imbalance ridge? | 7 × 2 (total 14) | pending | not run | pending |
+| 2026-12-15 | 2026-12-15_sei_feature | Do 6 microstructure ideas add to the queue-imbalance ridge? | 7 × 2 (total 14) | Only basis vs its 5/30-min mean + z helps: R² 5 s 0.0371→0.0385 (5/5 folds), 30 s 0.0081→0.0094 (4/5, one fold dominates). Quote age, microprice, book slope ≈ 0; reversion and 7-window OFI worse; all six < basis alone | not run | Keep basis in the baseline; drop the rest |
+| 2026-12-16 | 2026-12-16_idee_alpha_lab | On top of qi + basis: depth-normalised OFI, quote update rate, EMA basis? Online ridge (RLS) vs ridge refitted every 2 h? | 4 × 2 (total 22) | pending | not run | pending |

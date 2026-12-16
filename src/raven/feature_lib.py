@@ -196,6 +196,37 @@ def _ofi_windows(data, times):
     return {_ofi_name(w): window_sum(ts, ofi, times, w) for w in OFI_WINDOWS_S}
 
 
+OFI_NORM_WINDOWS_S = (1, 30)
+DEPTH_MEAN_S = 60
+
+
+@block_group("ofi_norm", [f"s_ofi_norm_{w}s" for w in OFI_NORM_WINDOWS_S])
+def _ofi_norm(data, times):
+    """Best-level spot OFI over 1 s and 30 s, divided by the mean best-level depth.
+
+    Depth = (bid_qty + ask_qty) / 2, averaged over the quotes of the last 60 s. The ratio
+    says how much of the usual queue the flow ate, so it is comparable across calm and
+    busy hours.
+    """
+    q = _quotes(data, "binance_spot", times[0] - 65 * S, times[-1] + S)
+    ts = q["ts_local"].to_numpy()
+    bq, aq = q["bid_qty"].to_numpy(), q["ask_qty"].to_numpy()
+    ofi = l1_ofi(q["bid_px"].to_numpy(), bq, q["ask_px"].to_numpy(), aq)
+    depth = _safe_div(window_sum(ts, (bq + aq) / 2, times, DEPTH_MEAN_S),
+                      window_sum(ts, np.ones(len(ts)), times, DEPTH_MEAN_S))
+    return {f"s_ofi_norm_{w}s": _safe_div(window_sum(ts, ofi, times, w), depth)
+            for w in OFI_NORM_WINDOWS_S}
+
+
+@block_group("quote_rate", ["s_quote_updates_1s"])
+def _quote_rate(data, times):
+    """Number of spot best-quote updates received in the last second, as log(1 + n)."""
+    q = io.load(data, "binance_spot", "bookTicker", int(times[0] - 2 * S), int(times[-1] + S),
+                columns=["bid_px"]).to_pandas()
+    ts = q["ts_local"].to_numpy()
+    return {"s_quote_updates_1s": np.log1p(window_sum(ts, np.ones(len(ts)), times, 1))}
+
+
 BOOK_LEVELS = 10
 SNAPSHOT_EVERY_S = 600
 
@@ -255,6 +286,27 @@ def _basis(t):
         dev = basis - roll.mean()
         out[f"basis_dev_{w // 60}m"] = dev.to_numpy()
         out[f"basis_z_{w // 60}m"] = (dev / roll.std()).to_numpy()
+    return out
+
+
+@grid_feature("basis_ema", [f"basis_ema{k}_{w // 60}m" for w in BASIS_WINDOWS_S for k in ("dev", "z")],
+              needs=["s_log_mid", "p_log_mid", "s_age", "p_age"], history_s=max(BASIS_WINDOWS_S))
+def _basis_ema(t):
+    """Idea 1 with exponential instead of simple averages (half-life = W / 2).
+
+    dev = basis - EMA(basis); z = dev / sqrt(EMA(dev^2)), the EMA computed up to the
+    previous second so that today's deviation does not shrink its own scale.
+    """
+    fresh = (t["s_age"] <= 2) & (t["p_age"] <= 2)
+    basis = ((t["p_log_mid"] - t["s_log_mid"]) * 1e4).where(fresh)
+    out = {}
+    for w in BASIS_WINDOWS_S:
+        hl = w / 2
+        mean = basis.ewm(halflife=hl, min_periods=w // 2, ignore_na=True).mean()
+        dev = basis - mean
+        scale = np.sqrt((dev ** 2).ewm(halflife=hl, min_periods=w // 2, ignore_na=True).mean().shift(1))
+        out[f"basis_emadev_{w // 60}m"] = dev.to_numpy()
+        out[f"basis_emaz_{w // 60}m"] = (dev / scale).to_numpy()
     return out
 
 
