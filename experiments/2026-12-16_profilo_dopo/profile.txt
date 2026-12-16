@@ -1,0 +1,79 @@
+=== by cumulative time ===
+         8422894 function calls (8418622 primitive calls) in 24.622 seconds
+
+   Ordered by: cumulative time
+   List reduced from 972 to 35 due to restriction <35>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+        1    0.002    0.002   23.970   23.970 C:\Users\lance\source\crypto-mm-lab\src\raven\feature_lib.py:467(build_table)
+       30    0.020    0.001   23.870    0.796 C:\Users\lance\source\crypto-mm-lab\src\raven\feature_lib.py:444(_block)
+        3    0.079    0.026   19.480    6.493 C:\Users\lance\source\crypto-mm-lab\src\raven\feature_lib.py:347(_book_slope)
+        3    1.255    0.418   19.366    6.455 C:\Users\lance\source\crypto-mm-lab\src\raven\book.py:118(build_book)
+   127477    0.349    0.000   16.528    0.000 C:\Users\lance\source\crypto-mm-lab\src\raven\book.py:189(step)
+   123041    3.983    0.000   16.097    0.000 C:\Users\lance\source\crypto-mm-lab\src\raven\book.py:162(apply)
+  3135976    6.195    0.000   12.114    0.000 C:\Users\lance\source\crypto-mm-lab\src\raven\book.py:65(set)
+  1015613    3.366    0.000    3.366    0.000 {built-in method _bisect.insort_right}
+       18    1.115    0.062    2.541    0.141 C:\Users\lance\source\crypto-mm-lab\src\raven\io.py:56(load)
+        3    0.144    0.048    2.395    0.798 C:\Users\lance\source\crypto-mm-lab\src\raven\feature_lib.py:135(_base)
+       24    0.040    0.002    2.180    0.091 C:\Users\lance\source\crypto-mm-lab\src\raven\feature_lib.py:87(_quotes)
+  1007246    1.067    0.000    1.067    0.000 {method 'pop' of 'list' objects}
+  1007246    1.060    0.000    1.060    0.000 {built-in method _bisect.bisect_left}
+        3    0.012    0.004    0.879    0.293 C:\Users\lance\source\crypto-mm-lab\src\raven\book.py:112(_load_streams)
+       18    0.834    0.046    0.853    0.047 C:\Users\lance\source\crypto-mm-lab\.venv\Lib\site-packages\pyarrow\pandas_compat.py:791(table_to_dataframe)
+        1    0.190    0.190    0.646    0.646 C:\Users\lance\source\crypto-mm-lab\src\raven\online.py:20(rls_predict)
+        3    0.032    0.011    0.629    0.210 C:\Users\lance\source\crypto-mm-lab\src\raven\feature_lib.py:294(_ofi_decay)
+       21    0.618    0.029    0.618    0.029 C:\Users\lance\source\crypto-mm-lab\.venv\Lib\site-packages\pyarrow\compute.py:257(wrapper)
+1189966/1187296    0.513    0.000    0.515    0.000 {built-in method builtins.len}
+       66    0.500    0.008    0.500    0.008 C:\Users\lance\source\crypto-mm-lab\.venv\Lib\site-packages\pyarrow\compute.py:468(take)
+       18    0.019    0.001    0.461    0.026 C:\Users\lance\source\crypto-mm-lab\src\raven\feature_lib.py:276(decayed_sum)
+       18    0.325    0.018    0.433    0.024 C:\Users\lance\source\crypto-mm-lab\src\raven\feature_lib.py:254(_decayed_at_events)
+       45    0.129    0.003    0.392    0.009 C:\Users\lance\source\crypto-mm-lab\src\raven\features.py:54(window_sum)
+     7194    0.146    0.000    0.349    0.000 C:\Users\lance\source\crypto-mm-lab\.venv\Lib\site-packages\numpy\linalg\_linalg.py:374(solve)
+   127498    0.181    0.000    0.347    0.000 C:\Users\lance\AppData\Local\Programs\Python\Python312\Lib\collections\__init__.py:447(_make)
+      684    0.002    0.000    0.345    0.001 C:\Users\lance\source\crypto-mm-lab\.venv\Lib\site-packages\numpy\_core\fromnumeric.py:48(_wrapfunc)
+        9    0.289    0.032    0.290    0.032 C:\Users\lance\source\crypto-mm-lab\src\raven\feature_lib.py:116(l1_ofi)
+        3    0.016    0.005    0.281    0.094 C:\Users\lance\source\crypto-mm-lab\src\raven\feature_lib.py:209(_ofi_windows)
+        3    0.006    0.002    0.272    0.091 C:\Users\lance\source\crypto-mm-lab\src\raven\feature_lib.py:308(_flow_decay)
+      453    0.002    0.000    0.253    0.001 C:\Users\lance\source\crypto-mm-lab\.venv\Lib\site-packages\numpy\_core\fromnumeric.py:2876(cumsum)
+      453    0.249    0.001    0.249    0.001 {method 'cumsum' of 'numpy.ndarray' objects}
+        3    0.029    0.010    0.243    0.081 C:\Users\lance\source\crypto-mm-lab\src\raven\feature_lib.py:224(_ofi_norm)
+        3    0.019    0.006    0.236    0.079 C:\Users\lance\source\crypto-mm-lab\src\raven\feature_lib.py:192(_trade_flow)
+      450    0.001    0.000    0.191    0.000 C:\Users\lance\AppData\Local\Programs\Python\Python312\Lib\pathlib.py:1081(glob)
+ 1764/450    0.067    0.000    0.181    0.000 C:\Users\lance\AppData\Local\Programs\Python\Python312\Lib\pathlib.py:200(_select_from)
+
+
+
+=== by own time ===
+         8422894 function calls (8418622 primitive calls) in 24.622 seconds
+
+   Ordered by: internal time
+   List reduced from 972 to 25 due to restriction <25>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+  3135976    6.195    0.000   12.114    0.000 C:\Users\lance\source\crypto-mm-lab\src\raven\book.py:65(set)
+   123041    3.983    0.000   16.097    0.000 C:\Users\lance\source\crypto-mm-lab\src\raven\book.py:162(apply)
+  1015613    3.366    0.000    3.366    0.000 {built-in method _bisect.insort_right}
+        3    1.255    0.418   19.366    6.455 C:\Users\lance\source\crypto-mm-lab\src\raven\book.py:118(build_book)
+       18    1.115    0.062    2.541    0.141 C:\Users\lance\source\crypto-mm-lab\src\raven\io.py:56(load)
+  1007246    1.067    0.000    1.067    0.000 {method 'pop' of 'list' objects}
+  1007246    1.060    0.000    1.060    0.000 {built-in method _bisect.bisect_left}
+       18    0.834    0.046    0.853    0.047 C:\Users\lance\source\crypto-mm-lab\.venv\Lib\site-packages\pyarrow\pandas_compat.py:791(table_to_dataframe)
+       21    0.618    0.029    0.618    0.029 C:\Users\lance\source\crypto-mm-lab\.venv\Lib\site-packages\pyarrow\compute.py:257(wrapper)
+1189966/1187296    0.513    0.000    0.515    0.000 {built-in method builtins.len}
+       66    0.500    0.008    0.500    0.008 C:\Users\lance\source\crypto-mm-lab\.venv\Lib\site-packages\pyarrow\compute.py:468(take)
+   127477    0.349    0.000   16.528    0.000 C:\Users\lance\source\crypto-mm-lab\src\raven\book.py:189(step)
+       18    0.325    0.018    0.433    0.024 C:\Users\lance\source\crypto-mm-lab\src\raven\feature_lib.py:254(_decayed_at_events)
+        9    0.289    0.032    0.290    0.032 C:\Users\lance\source\crypto-mm-lab\src\raven\feature_lib.py:116(l1_ofi)
+      453    0.249    0.001    0.249    0.001 {method 'cumsum' of 'numpy.ndarray' objects}
+        1    0.190    0.190    0.646    0.646 C:\Users\lance\source\crypto-mm-lab\src\raven\online.py:20(rls_predict)
+   127498    0.181    0.000    0.347    0.000 C:\Users\lance\AppData\Local\Programs\Python\Python312\Lib\collections\__init__.py:447(_make)
+    21600    0.162    0.000    0.162    0.000 C:\Users\lance\source\crypto-mm-lab\src\raven\book.py:83(top)
+     7194    0.146    0.000    0.349    0.000 C:\Users\lance\source\crypto-mm-lab\.venv\Lib\site-packages\numpy\linalg\_linalg.py:374(solve)
+        3    0.144    0.048    2.395    0.798 C:\Users\lance\source\crypto-mm-lab\src\raven\feature_lib.py:135(_base)
+       45    0.129    0.003    0.392    0.009 C:\Users\lance\source\crypto-mm-lab\src\raven\features.py:54(window_sum)
+   129876    0.115    0.000    0.115    0.000 {built-in method __new__ of type object at 0x00007FF86C2458F0}
+      204    0.090    0.000    0.090    0.000 {method 'searchsorted' of 'numpy.ndarray' objects}
+      468    0.086    0.000    0.087    0.000 {built-in method nt.scandir}
+        3    0.082    0.027    0.103    0.034 C:\Users\lance\source\crypto-mm-lab\src\raven\feature_lib.py:176(_microprice)
+
+
