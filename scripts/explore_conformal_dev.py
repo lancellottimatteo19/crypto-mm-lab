@@ -56,6 +56,7 @@ def day_rows(day, t, scores, qs):
         hourly = pd.Series(cov).groupby(hour).mean()
         rows.append({"test_day": day, "method": name, "seconds": len(t), "coverage": cov.mean(),
                      "median_halfwidth_bp": float(np.median(q[np.isfinite(q)])),
+                     "infinite_share": float(np.isinf(q).mean()),
                      "hours": len(hourly), "hours_below_85": int((hourly < 0.85).sum()),
                      "worst_hour": hourly.min()})
     return rows
@@ -123,19 +124,20 @@ def main():
     summary = res.groupby("method", sort=False).agg(
         coverage=("coverage", "mean"), worst_day=("coverage", "min"),
         median_halfwidth_bp=("median_halfwidth_bp", "mean"),
+        infinite_share=("infinite_share", "max"),
         hours_below_85=("hours_below_85", "sum"), hours=("hours", "sum"),
         worst_hour=("worst_hour", "min"))
     lines = [f"# {args.folder.name}: exploratory, dev days only (NOT out-of-sample)\n",
              f"Dev {cfg['dev'][0]} → {cfg['dev'][1]} UTC, horizon {h} s, target {1 - alpha:.0%}. "
              f"Each test day: ridge trained on earlier days, calibrated on the {cfg['cal_hours']} h before it.\n",
              "## Coverage, averaged over test days\n",
-             "| method | coverage | worst day | median half-width (bp) | hours below 85% | worst hour |",
-             "|---|---|---|---|---|---|"]
-    lines += [f"| {k} | {r.coverage:.3f} | {r.worst_day:.3f} | {r.median_halfwidth_bp:.2f} | "
+             "| method | coverage | worst day | median finite half-width (bp) | infinite, worst day | hours below 85% | worst hour |",
+             "|---|---|---|---|---|---|---|"]
+    lines += [f"| {k} | {r.coverage:.3f} | {r.worst_day:.3f} | {r.median_halfwidth_bp:.2f} | {r.infinite_share:.1%} | "
               f"{int(r.hours_below_85)}/{int(r.hours)} | {r.worst_hour:.3f} |" for k, r in summary.iterrows()]
-    lines += ["\n## By test day\n", "| day | method | coverage | half-width (bp) | hours below 85% |",
-              "|---|---|---|---|---|"]
-    lines += [f"| {r.test_day} | {r.method} | {r.coverage:.3f} | {r.median_halfwidth_bp:.2f} | "
+    lines += ["\n## By test day\n", "| day | method | coverage | finite half-width (bp) | infinite | hours below 85% |",
+              "|---|---|---|---|---|---|"]
+    lines += [f"| {r.test_day} | {r.method} | {r.coverage:.3f} | {r.median_halfwidth_bp:.2f} | {r.infinite_share:.1%} | "
               f"{r.hours_below_85}/{r.hours} |" for r in res.itertuples()]
     lines += ["\n## Ridge coefficients (bp of 5 s return per 1 sd of the input)\n",
               f"All dev with a moving-block bootstrap ({cfg['n_boot']} draws, {cfg['block_s']} s blocks), "
