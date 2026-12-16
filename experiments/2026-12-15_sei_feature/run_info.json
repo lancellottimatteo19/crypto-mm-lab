@@ -1,0 +1,77 @@
+{
+  "run_utc": "2026-12-16 09:42:25.038493+00:00",
+  "code": "a325de6",
+  "code_modified": true,
+  "dev_seconds": 331200,
+  "minutes": 0.5,
+  "variants": {
+    "baseline": [
+      "s_qi",
+      "p_qi"
+    ],
+    "basis": [
+      "s_qi",
+      "p_qi",
+      "basis_dev_5m",
+      "basis_z_5m",
+      "basis_dev_30m",
+      "basis_z_30m"
+    ],
+    "reversion": [
+      "s_qi",
+      "p_qi",
+      "s_ret_60s",
+      "s_signed_vol_15s"
+    ],
+    "quote_age": [
+      "s_qi",
+      "p_qi",
+      "s_bid_age_log",
+      "s_ask_age_log"
+    ],
+    "microprice": [
+      "s_qi",
+      "p_qi",
+      "s_micro_bps"
+    ],
+    "book_slope": [
+      "s_qi",
+      "p_qi",
+      "s_slope_imb",
+      "s_slope_log"
+    ],
+    "ofi_windows": [
+      "s_qi",
+      "p_qi",
+      "s_ofi_100ms",
+      "s_ofi_500ms",
+      "s_ofi_1s",
+      "s_ofi_5s",
+      "s_ofi_15s",
+      "s_ofi_30s",
+      "s_ofi_60s"
+    ],
+    "all6": [
+      "s_qi",
+      "p_qi",
+      "basis_dev_5m",
+      "basis_z_5m",
+      "basis_dev_30m",
+      "basis_z_30m",
+      "s_ret_60s",
+      "s_signed_vol_15s",
+      "s_bid_age_log",
+      "s_ask_age_log",
+      "s_micro_bps",
+      "s_slope_imb",
+      "s_slope_log",
+      "s_ofi_100ms",
+      "s_ofi_500ms",
+      "s_ofi_1s",
+      "s_ofi_5s",
+      "s_ofi_15s",
+      "s_ofi_30s",
+      "s_ofi_60s"
+    ]
+  }
+}
