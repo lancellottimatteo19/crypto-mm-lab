@@ -1,0 +1,9 @@
+{
+  "run_utc": "2026-12-16 10:42:36.498223+00:00",
+  "code": "unknown (no git)",
+  "sample": false,
+  "train_seconds": 244286,
+  "calibration_seconds": 86279,
+  "fresh_seconds": 776270,
+  "minutes": 60.0
+}
