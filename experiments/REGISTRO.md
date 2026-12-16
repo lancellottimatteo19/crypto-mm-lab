@@ -13,4 +13,4 @@ Variants tried so far count against us (more tries, more luck): keep the running
 | date | folder | question | variants × horizons | result (CV) | fresh period | decision |
 |---|---|---|---|---|---|---|
 | 2026-12-15 | 2026-12-15_sei_feature | Do 6 microstructure ideas add to the queue-imbalance ridge? | 7 × 2 (total 14) | pending | not run | pending |
-| 2026-12-15 | 2026-12-15_conformal | Does a 90% conformal interval around the 5 s baseline keep 90% coverage on unseen data, and which recalibration (static, rolling 1 h, ACI) keeps it? Run with `scripts/run_conformal.py`. | 3 methods × 1 horizon (no feature choice) | n/a (no CV) | pending (counts as one use) | pending |
+| 2026-12-15 | 2026-12-15_conformal | Does a 90% conformal interval around the 5 s baseline keep 90% coverage on unseen data, and which recalibration (static, rolling 1 h, ACI) keeps it? Run with `scripts/run_conformal.py`. | 3 methods × 1 horizon (no feature choice) | n/a (no CV) | run 16 Dec, 6–15 Dec: static 98.7% (2/216 h < 85%, ρ with σ −0.93), rolling 89.9% (20/216 h < 85%), ACI 90.0% (0/216 h, half-width 3.47 bp) | ACI as default interval; next: normalised and weighted scores |
