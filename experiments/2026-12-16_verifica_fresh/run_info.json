@@ -1,0 +1,22 @@
+{
+  "run_utc": "2026-12-16 10:44:50.713412+00:00",
+  "code": "595ca8d",
+  "code_modified": true,
+  "dev_seconds": 331200,
+  "minutes": 0.1,
+  "variants": {
+    "baseline": [
+      "s_qi",
+      "p_qi"
+    ],
+    "basis": [
+      "s_qi",
+      "p_qi",
+      "basis_dev_5m",
+      "basis_z_5m",
+      "basis_dev_30m",
+      "basis_z_30m"
+    ]
+  },
+  "fresh_run_utc": "2026-12-16 10:46:47.222696+00:00"
+}
