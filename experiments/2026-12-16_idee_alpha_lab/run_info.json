@@ -1,0 +1,44 @@
+{
+  "run_utc": "2026-12-16 09:45:54.432104+00:00",
+  "code": "a325de6",
+  "code_modified": true,
+  "dev_seconds": 331200,
+  "minutes": 3.4,
+  "variants": {
+    "baseline": [
+      "s_qi",
+      "p_qi",
+      "basis_dev_5m",
+      "basis_z_5m",
+      "basis_dev_30m",
+      "basis_z_30m"
+    ],
+    "ofi_norm": [
+      "s_qi",
+      "p_qi",
+      "basis_dev_5m",
+      "basis_z_5m",
+      "basis_dev_30m",
+      "basis_z_30m",
+      "s_ofi_norm_1s",
+      "s_ofi_norm_30s"
+    ],
+    "quote_rate": [
+      "s_qi",
+      "p_qi",
+      "basis_dev_5m",
+      "basis_z_5m",
+      "basis_dev_30m",
+      "basis_z_30m",
+      "s_quote_updates_1s"
+    ],
+    "basis_ema": [
+      "s_qi",
+      "p_qi",
+      "basis_emadev_5m",
+      "basis_emaz_5m",
+      "basis_emadev_30m",
+      "basis_emaz_30m"
+    ]
+  }
+}
