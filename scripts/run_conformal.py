@@ -192,8 +192,11 @@ def main():
     hours.to_csv(out / "coverage_by_hour.csv", index=False)
     plot(hours, 1 - alpha, out / "coverage_over_time.png")
     point = return_metrics(res["y"].to_numpy(), res["pred"].to_numpy(), (1,))
-    commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT,
-                            capture_output=True, text=True).stdout.strip() or "unknown"
+    try:
+        commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT,
+                                capture_output=True, text=True).stdout.strip() or "unknown"
+    except OSError:  # git not installed on this machine
+        commit = "unknown (no git)"
     text = report(args.folder.name, cfg, p, res, hours, cal_scores, point, commit)
     (out / "results_fresh.md").write_text(text, encoding="utf-8")
     log(text)
