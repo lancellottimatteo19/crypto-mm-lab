@@ -1,0 +1,19 @@
+# Question: on data never used (6-14 Dec), do the two leads of the dev experiments hold?
+#   baseline       ridge on the queue imbalances (the finalist)
+#   basis          + perp-spot basis vs its 5/30-min mean and z (2026-12-15_sei_feature)
+#   rls_basis      online ridge on the same inputs as basis (2026-12-16_idee_alpha_lab)
+# Run ONCE with --fresh. Ridge models are fitted on all of dev; RLS learns through dev and
+# keeps learning through the fresh days.
+data: C:/Users/lance/OneDrive/RavenData
+cache: C:/Users/lance/raven_cache   # outside OneDrive and outside git
+
+dev: ["2026-11-30 14:00", "2026-12-04 10:00"]     # UTC, ends before the holdout
+fresh: ["2026-12-06 00:00", "2026-12-15 00:00"]   # UTC, never used before this run
+horizons: [5, 30]
+alpha: 1000
+cv: {folds: 5, embargo_s: 60, lookback_s: 1800, dm_lags_s: 600}
+
+baseline: [s_qi, p_qi]
+variants:
+  basis: [basis_dev_5m, basis_z_5m, basis_dev_30m, basis_z_30m]
+fresh_rls: {variant: basis, half_life_s: 14400}

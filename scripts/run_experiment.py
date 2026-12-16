@@ -209,23 +209,57 @@ def cv_report(folds: pd.DataFrame, sig: pd.DataFrame) -> str:
 
 
 def fresh_test(cfg, variants, dev_table, data, cache, log):
+    """Fit on all of dev, score once on the fresh period.
+
+    Ridge variants are fitted once on dev. With `fresh_rls: {variant, half_life_s}` an
+    online ridge on that variant's inputs also runs: it learns through dev, then carries
+    on through the fresh period (the holdout days in between are skipped, never read).
+    Every model is scored on the same fresh seconds; DM tests are against the baseline.
+    Returns (per-model metrics, per-day R²).
+    """
     start = max(to_us(cfg["fresh"][0]), FRESH_START)
     end = to_us(cfg["fresh"][1])
     check_outside_holdout(start, end)
     cols = sorted({c for v in variants.values() for c in v})
     table = build_table(data, start, end, cols, cache, log)
-    rows = []
     alpha = cfg.get("alpha", 1000.0)
-    all_inputs = sorted({c for v in variants.values() for c in v})
+    lags = cfg.get("cv", {}).get("dm_lags_s", 600)
+    rls_cfg = cfg.get("fresh_rls")
+    rows, days = [], []
     for h in cfg["horizons"]:
-        tr_ok = usable_rows(dev_table, all_inputs, h)
-        te_ok = usable_rows(table, all_inputs, h)
+        tr_ok = usable_rows(dev_table, cols, h)
+        te_ok = usable_rows(table, cols, h)
+        y = table.loc[te_ok, f"y_{h}"].to_numpy()
+        preds = {}
         for name, inputs in variants.items():
             m = model(alpha).fit(dev_table.loc[tr_ok, inputs], dev_table.loc[tr_ok, f"y_{h}"])
-            p = m.predict(table.loc[te_ok, inputs])
-            rows.append({"horizon_s": h, "variant": name, "n_test": int(te_ok.sum()),
-                         "coverage": te_ok.mean(), **score(table.loc[te_ok, f"y_{h}"].to_numpy(), p, h)})
-    return pd.DataFrame(rows)
+            preds[name] = m.predict(table.loc[te_ok, inputs])
+        if rls_cfg:
+            inputs = variants[rls_cfg["variant"]]
+            gap = h + 2                                     # unusable spacer rows between the periods
+            X = np.r_[dev_table[inputs].to_numpy(), np.full((gap, len(inputs)), np.nan), table[inputs].to_numpy()]
+            yy = np.r_[dev_table[f"y_{h}"].to_numpy(), np.full(gap, np.nan), table[f"y_{h}"].to_numpy()]
+            ok = np.r_[tr_ok, np.zeros(gap, bool), te_ok]
+            log(f"  fresh RLS h={h}s ...")
+            p = rls_predict(np.nan_to_num(X), np.nan_to_num(yy), ok, h, rls_cfg.get("half_life_s", 14400), alpha,
+                            warmup=rls_cfg.get("warmup_s", 3600))
+            preds[f"rls_{rls_cfg['variant']}"] = p[len(dev_table) + gap:][te_ok]
+        day = pd.to_datetime(table.loc[te_ok, "t"], unit="us", utc=True).dt.strftime("%m-%d").to_numpy()
+        for name, p in preds.items():
+            r = {"horizon_s": h, "variant": name, "n_test": int(te_ok.sum()),
+                 "coverage": te_ok.mean(), **score(y, p, h)}
+            if name != "baseline":
+                r.update(diebold_mariano(y, preds["baseline"], p, lags))
+            rows.append(r)
+            for d in np.unique(day):
+                m = day == d
+                days.append({"horizon_s": h, "variant": name, "day": d, "n": int(m.sum()),
+                             "r2_zero": 1 - np.sum((y[m] - p[m]) ** 2) / np.sum(y[m] ** 2)})
+    res = pd.DataFrame(rows)
+    m = res["dm_p"].notna()
+    res["bh_q"] = np.nan
+    res.loc[m, "bh_q"] = benjamini_hochberg(res.loc[m, "dm_p"].to_numpy())
+    return res, pd.DataFrame(days)
 
 
 def code_version() -> tuple[str, bool]:
@@ -287,14 +321,22 @@ def main():
             "dev_seconds": len(dev), "minutes": round((time.time() - t0) / 60, 1),
             "variants": variants}
     if args.fresh:
-        res = fresh_test(cfg, variants, dev, data, cache, log)
+        res, days = fresh_test(cfg, variants, dev, data, cache, log)
         res.to_csv(folder / "results_fresh.csv", index=False)
+        days.to_csv(folder / "results_fresh_days.csv", index=False)
         lines = [f"# {folder.name}: fresh period (scored once)\n",
-                 f"Trained on all of dev, tested on {cfg['fresh'][0]} → {cfg['fresh'][1]} UTC. Code {commit}.\n",
-                 "| horizon | variant | R² vs 0 | Pearson IC | Spearman IC | test seconds |",
-                 "|---|---|---|---|---|---|"]
+                 f"Trained on all of dev, tested on {cfg['fresh'][0]} → {cfg['fresh'][1]} UTC. Code {commit}{' (modified)' if dirty else ''}.\n",
+                 "| horizon | variant | R² vs 0 | Pearson IC | Spearman IC | DM t vs baseline | BH q | test seconds |",
+                 "|---|---|---|---|---|---|---|---|"]
+        fmt = lambda v, f: format(v, f) if np.isfinite(v) else "–"   # noqa: E731
         lines += [f"| {r.horizon_s} | {r.variant} | {r.r2_zero:.4f} | {r.pearson_ic:.4f} | "
-                  f"{r.spearman_ic:.4f} | {r.n_test} |" for r in res.itertuples()]
+                  f"{r.spearman_ic:.4f} | {fmt(r.dm_t, '+.2f')} | {fmt(r.bh_q, '.3f')} | {r.n_test} |"
+                  for r in res.assign(dm_t=res.get("dm_t", np.nan)).itertuples()]
+        pivot = days.pivot_table(index=["horizon_s", "day"], columns="variant", values="r2_zero")
+        lines += ["\n## R² vs 0 per day\n", "| horizon | day | " + " | ".join(pivot.columns) + " |",
+                  "|---|---|" + "---|" * len(pivot.columns)]
+        lines += [f"| {h} | {d} | " + " | ".join(f"{v:.4f}" for v in row) + " |"
+                  for (h, d), row in zip(pivot.index, pivot.to_numpy())]
         (folder / "results_fresh.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
         log("\n".join(lines))
         info["fresh_run_utc"] = str(pd.Timestamp.now(tz="UTC"))
