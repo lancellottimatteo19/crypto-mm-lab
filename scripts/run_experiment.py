@@ -36,7 +36,7 @@ from raven.io import to_us  # noqa: E402
 from raven.model import purged_folds  # noqa: E402
 from raven.online import rls_predict  # noqa: E402
 from raven.significance import benjamini_hochberg, diebold_mariano  # noqa: E402
-from raven.periods import FRESH_START, check_outside_holdout  # noqa: E402
+from raven.periods import FRESH_START, check_fresh_unused, check_outside_holdout  # noqa: E402
 
 THRESHOLDS = {5: (0.5, 1, 2), 30: (1, 2, 4)}
 MAX_QUOTE_AGE_S = 2
@@ -220,6 +220,7 @@ def fresh_test(cfg, variants, dev_table, data, cache, log):
     start = max(to_us(cfg["fresh"][0]), FRESH_START)
     end = to_us(cfg["fresh"][1])
     check_outside_holdout(start, end)
+    check_fresh_unused(start)
     cols = sorted({c for v in variants.values() for c in v})
     table = build_table(data, start, end, cols, cache, log)
     alpha = cfg.get("alpha", 1000.0)

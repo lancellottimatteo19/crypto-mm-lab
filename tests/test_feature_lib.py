@@ -76,3 +76,30 @@ def test_holdout_guard():
         check_outside_holdout(to_us("2026-12-03 00:00"), to_us("2026-12-04 11:30"))
     with pytest.raises(ValueError):       # its 3 h of feature history would reach the holdout
         check_outside_holdout(to_us("2026-12-05 13:00"), to_us("2026-12-06 00:00"))
+
+
+def test_decayed_sum_matches_the_recursion():
+    s = 1_000_000
+    ts = np.array([0, 1, 3]) * s
+    f = np.array([1.0, 2.0, -1.0])
+    out = fl.decayed_sum(ts, f, np.array([0, 2, 3, 5]) * s, half_life_s=1)
+    # e(0)=1; e(1)=0.5+2=2.5; at t=2: 1.25; e(3)=2.5*0.25-1=-0.375; at t=5: -0.375/4
+    assert np.allclose(out, [1.0, 1.25, -0.375, -0.09375])
+
+
+def test_decayed_features_are_causal(tmp_path):
+    cut = to_us("2026-12-01 14:48:30")
+    cols = ["s_ofi_decay_1s", "s_ofi_decay_30s", "s_flow_decay_5s"]
+    full = fl.build_table(SAMPLE, START, END, cols, cache_dir=None, log=lambda m: None)
+    part = fl.build_table(_truncated_copy(tmp_path, cut), START, END, cols, cache_dir=None, log=lambda m: None)
+    past = full["t"] <= cut
+    for c in cols:
+        assert np.array_equal(full.loc[past, c].to_numpy(), part.loc[past, c].to_numpy(), equal_nan=True), c
+    assert (full.loc[past, cols].abs() > 0).any().all()
+
+
+def test_used_fresh_days_are_refused():
+    from raven.periods import check_fresh_unused
+    check_fresh_unused(to_us("2026-12-15 00:00"))
+    with pytest.raises(ValueError):
+        check_fresh_unused(to_us("2026-12-10 00:00"))

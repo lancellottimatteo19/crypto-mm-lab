@@ -16,6 +16,9 @@ from .io import to_us
 HOLDOUT_GUARD_START = to_us("2026-12-04 11:00")
 HOLDOUT_GUARD_END = to_us("2026-12-05 12:00")
 FRESH_START = to_us("2026-12-06 00:00")
+# 6-14 Dec were scored once on 16 Dec (2026-12-16_verifica_fresh) and by the conformal run:
+# a new one-time test must start after them.
+FRESH_USED_UNTIL = to_us("2026-12-15 00:00")
 
 # Features may look back up to this long before a period start (30-min averages, book rebuild).
 MAX_HISTORY_S = 3 * 3600
@@ -27,3 +30,10 @@ def check_outside_holdout(start_us: int, end_us: int, history_s: int = MAX_HISTO
     if lo < HOLDOUT_GUARD_END and hi > HOLDOUT_GUARD_START:
         raise ValueError("This period (with its feature history and labels) overlaps the frozen "
                          "holdout, 2026-12-04 11:00 to 2026-12-05 12:00 UTC. Choose another period.")
+
+
+def check_fresh_unused(start_us: int) -> None:
+    """Raise if a one-time test would score days already used by an earlier one."""
+    if start_us < FRESH_USED_UNTIL:
+        raise ValueError("6-14 Dec were already used for a one-time test (16 Dec). "
+                         "A new fresh test must start on or after 2026-12-15 00:00 UTC.")

@@ -227,6 +227,59 @@ def _quote_rate(data, times):
     return {"s_quote_updates_1s": np.log1p(window_sum(ts, np.ones(len(ts)), times, 1))}
 
 
+DECAY_HALF_LIVES_S = (1, 5, 30)
+DECAY_PAD_S = 10 * max(DECAY_HALF_LIVES_S)     # older flow has decayed below 2^-10
+
+
+def decayed_sum(ts: np.ndarray, flow: np.ndarray, times: np.ndarray, half_life_s: float) -> np.ndarray:
+    """Exponentially decayed sum of a flow, read at each grid time.
+
+    At each event k (arrival ts_k): e_k = e_{k-1} * d^(ts_k - ts_{k-1}) + f_k, e = 0 before
+    the first event, d = 0.5 ** (1 / half_life). At grid time t the last e is decayed
+    for the time elapsed since its event. Only events with ts <= t count.
+    """
+    if len(ts) == 0:
+        return np.zeros(len(times))
+    lam = np.log(2) / (half_life_s * S)
+    decay = np.exp(-lam * np.diff(ts, prepend=ts[0]).astype(float))
+    e = []
+    acc = 0.0
+    for d, f in zip(decay.tolist(), np.asarray(flow, float).tolist()):   # sequential recursion
+        acc = acc * d + f
+        e.append(acc)
+    e = np.asarray(e)
+    idx = np.searchsorted(ts, times, side="right") - 1
+    out = np.zeros(len(times))
+    ok = idx >= 0
+    out[ok] = e[idx[ok]] * np.exp(-lam * (times[ok] - ts[idx[ok]]).astype(float))
+    return out
+
+
+@block_group("ofi_decay", [f"s_ofi_decay_{h}s" for h in DECAY_HALF_LIVES_S])
+def _ofi_decay(data, times):
+    """Best-level spot OFI, exponentially decayed (half-lives 1, 5, 30 s), divided by the
+    mean best-level depth of the last 60 s (as s_ofi_norm)."""
+    q = _quotes(data, "binance_spot", times[0] - DECAY_PAD_S * S, times[-1] + S)
+    ts = q["ts_local"].to_numpy()
+    bq, aq = q["bid_qty"].to_numpy(), q["ask_qty"].to_numpy()
+    ofi = l1_ofi(q["bid_px"].to_numpy(), bq, q["ask_px"].to_numpy(), aq)
+    depth = _safe_div(window_sum(ts, (bq + aq) / 2, times, DEPTH_MEAN_S),
+                      window_sum(ts, np.ones(len(ts)), times, DEPTH_MEAN_S))
+    return {f"s_ofi_decay_{h}s": _safe_div(decayed_sum(ts, ofi, times, h), depth)
+            for h in DECAY_HALF_LIVES_S}
+
+
+@block_group("flow_decay", [f"s_flow_decay_{h}s" for h in DECAY_HALF_LIVES_S])
+def _flow_decay(data, times):
+    """Signed spot trade quantity (buyer- minus seller-initiated, BTC), exponentially
+    decayed with half-lives 1, 5, 30 s: the 'inventory pressure' of recent takers."""
+    tr = io.load(data, "binance_spot", "aggTrade", int(times[0] - DECAY_PAD_S * S), int(times[-1] + S),
+                 columns=["qty", "is_buyer_maker"]).to_pandas()
+    ts = tr["ts_local"].to_numpy()
+    signed = np.where(tr["is_buyer_maker"].to_numpy(), -1.0, 1.0) * tr["qty"].to_numpy()
+    return {f"s_flow_decay_{h}s": decayed_sum(ts, signed, times, h) for h in DECAY_HALF_LIVES_S}
+
+
 BOOK_LEVELS = 10
 SNAPSHOT_EVERY_S = 600
 
