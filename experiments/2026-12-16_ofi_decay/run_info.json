@@ -1,0 +1,53 @@
+{
+  "run_utc": "2026-12-16 12:05:11.239664+00:00",
+  "code": "9769ea0",
+  "code_modified": true,
+  "dev_seconds": 331200,
+  "minutes": 6.2,
+  "variants": {
+    "baseline": [
+      "s_qi",
+      "p_qi",
+      "basis_dev_5m",
+      "basis_z_5m",
+      "basis_dev_30m",
+      "basis_z_30m"
+    ],
+    "ofi_decay": [
+      "s_qi",
+      "p_qi",
+      "basis_dev_5m",
+      "basis_z_5m",
+      "basis_dev_30m",
+      "basis_z_30m",
+      "s_ofi_decay_1s",
+      "s_ofi_decay_5s",
+      "s_ofi_decay_30s"
+    ],
+    "flow_decay": [
+      "s_qi",
+      "p_qi",
+      "basis_dev_5m",
+      "basis_z_5m",
+      "basis_dev_30m",
+      "basis_z_30m",
+      "s_flow_decay_1s",
+      "s_flow_decay_5s",
+      "s_flow_decay_30s"
+    ],
+    "both": [
+      "s_qi",
+      "p_qi",
+      "basis_dev_5m",
+      "basis_z_5m",
+      "basis_dev_30m",
+      "basis_z_30m",
+      "s_ofi_decay_1s",
+      "s_ofi_decay_5s",
+      "s_ofi_decay_30s",
+      "s_flow_decay_1s",
+      "s_flow_decay_5s",
+      "s_flow_decay_30s"
+    ]
+  }
+}
