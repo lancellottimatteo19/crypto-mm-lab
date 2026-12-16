@@ -103,3 +103,22 @@ def test_used_fresh_days_are_refused():
     check_fresh_unused(to_us("2026-12-15 00:00"))
     with pytest.raises(ValueError):
         check_fresh_unused(to_us("2026-12-10 00:00"))
+
+
+def _decay_loop(ts, f, lam):
+    e, acc, prev = [], 0.0, ts[0]
+    for t, x in zip(ts, f):
+        acc = acc * np.exp(-lam * (t - prev)) + x
+        e.append(acc)
+        prev = t
+    return np.array(e)
+
+
+def test_vectorised_decay_matches_the_loop():
+    rng = np.random.default_rng(5)
+    for half_life in (0.1, 1, 30):
+        ts = np.cumsum(rng.integers(1, 200_000, 50_000))            # irregular arrivals, us
+        f = rng.normal(size=len(ts)) * rng.lognormal(size=len(ts))
+        lam = np.log(2) / (half_life * 1e6)
+        assert np.allclose(fl._decayed_at_events(ts, f, lam), _decay_loop(ts, f, lam),
+                           rtol=1e-9, atol=1e-9)

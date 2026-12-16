@@ -231,6 +231,28 @@ DECAY_HALF_LIVES_S = (1, 5, 30)
 DECAY_PAD_S = 10 * max(DECAY_HALF_LIVES_S)     # older flow has decayed below 2^-10
 
 
+def _decayed_at_events(ts: np.ndarray, flow: np.ndarray, lam: float, span: float = 50.0) -> np.ndarray:
+    """e_k = e_{k-1} * exp(-lam (ts_k - ts_{k-1})) + f_k, vectorised.
+
+    Unrolled, e_k = exp(-lam ts_k) * sum_{j<=k} f_j exp(lam ts_j): a cumsum. exp(lam ts)
+    overflows over long spans, so time is cut into chunks of at most `span` decay units
+    (exp(50) is safe). Inside a chunk: one cumsum with times measured from the chunk's
+    first event. Between chunks: the last value carries over, decayed.
+    """
+    rel = (ts - ts[0]).astype(float) * lam
+    chunk = np.floor(rel / span).astype(np.int64)
+    starts = np.flatnonzero(np.r_[True, chunk[1:] != chunk[:-1]])
+    ends = np.r_[starts[1:], len(ts)]
+    e = np.empty(len(ts))
+    carry, t_carry = 0.0, rel[0]
+    for a, b in zip(starts, ends):                 # one step per chunk, not per event
+        grow = np.exp(rel[a:b] - rel[a])            # one exp per event; 1/grow is the decay
+        start = carry * np.exp(t_carry - rel[a])    # what is left of the past at the chunk start
+        e[a:b] = (np.cumsum(flow[a:b] * grow) + start) / grow
+        carry, t_carry = e[b - 1], rel[b - 1]
+    return e
+
+
 def decayed_sum(ts: np.ndarray, flow: np.ndarray, times: np.ndarray, half_life_s: float) -> np.ndarray:
     """Exponentially decayed sum of a flow, read at each grid time.
 
@@ -241,13 +263,7 @@ def decayed_sum(ts: np.ndarray, flow: np.ndarray, times: np.ndarray, half_life_s
     if len(ts) == 0:
         return np.zeros(len(times))
     lam = np.log(2) / (half_life_s * S)
-    decay = np.exp(-lam * np.diff(ts, prepend=ts[0]).astype(float))
-    e = []
-    acc = 0.0
-    for d, f in zip(decay.tolist(), np.asarray(flow, float).tolist()):   # sequential recursion
-        acc = acc * d + f
-        e.append(acc)
-    e = np.asarray(e)
+    e = _decayed_at_events(ts, np.asarray(flow, float), lam)
     idx = np.searchsorted(ts, times, side="right") - 1
     out = np.zeros(len(times))
     ok = idx >= 0
