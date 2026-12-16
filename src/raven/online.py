@@ -1,11 +1,15 @@
-"""Online ridge (recursive least squares with forgetting) on the 1 s grid.
+"""Online ridge (exponentially weighted ridge regression) on the 1 s grid.
 
 At second i the model first learns from the sample whose label has just become known
 (second i - h - 1: its target ended at i - 1), then predicts second i. So a prediction
 only uses labels already observed, like a live system.
 
 Forgetting factor lam = 0.5 ** (1 / half_life_s): a sample h seconds old weighs lam^h.
-The prior P0 = I / alpha is a ridge penalty that fades as data arrives.
+The model keeps the weighted sums A = sum lam^age z z' and b = sum lam^age z y and solves
+(A + alpha I) w = b. The penalty alpha does NOT fade, so the system stays well
+conditioned for ever. (The first version used the classic RLS update of P = A^-1 with
+a fading prior: P grew without bound in directions the data rarely moved, "covariance
+wind-up", and its predictions blew up after about 8 days on 2026-12-10.)
 Features are standardised with the mean and std of a warm-up window only.
 """
 from __future__ import annotations
@@ -31,18 +35,21 @@ def rls_predict(X: np.ndarray, y: np.ndarray, usable: np.ndarray, horizon: int,
     mu, sd = X[warm].mean(axis=0), X[warm].std(axis=0)
     sd[sd == 0] = 1
     Z = np.c_[np.ones(n), (X - mu) / sd]
+    A = np.zeros((k + 1, k + 1))
+    b = np.zeros(k + 1)
+    pen = np.eye(k + 1) * alpha
+    pen[0, 0] = 1e-8                    # intercept: (almost) no penalty
     w = np.zeros(k + 1)
-    P = np.eye(k + 1) / alpha
-    P[0, 0] = 1e6                       # intercept: no penalty
     out = np.full(n, np.nan)
     for i in range(n):
         j = i - horizon - 1
         if j >= 0 and usable[j]:
             z = Z[j]
-            Pz = P @ z
-            g = Pz / (lam + z @ Pz)
-            w += g * (y[j] - z @ w)
-            P = (P - np.outer(g, Pz)) / lam
+            A *= lam
+            b *= lam
+            A += np.outer(z, z)
+            b += z * y[j]
+            w = np.linalg.solve(A + pen, b)
         if i >= w_end and usable[i]:
             out[i] = Z[i] @ w
     return out

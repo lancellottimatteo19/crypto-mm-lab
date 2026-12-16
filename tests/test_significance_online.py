@@ -46,3 +46,16 @@ def test_rls_never_uses_a_label_before_it_is_known():
     b = rls_predict(X, y2, np.ones(n, bool), h, 1000, warmup=500)
     assert np.array_equal(a[:j + h + 1], b[:j + h + 1], equal_nan=True)
     assert not np.allclose(a[j + h + 1:], b[j + h + 1:])
+
+
+def test_rls_stays_stable_over_many_days_with_a_dead_input():
+    """An input that stops moving must not make the online ridge blow up (wind-up)."""
+    rng = np.random.default_rng(4)
+    n = 12 * 86400 // 10                     # long run, coarse steps to keep the test quick
+    X = rng.normal(size=(n, 3))
+    X[n // 3:, 2] = 0.0                       # one input goes flat for the rest of the run
+    y = 0.4 * X[:, 0] + rng.normal(size=n)
+    p = rls_predict(X, y, np.ones(n, bool), 5, half_life_s=1440, warmup=1000)
+    late = p[-20000:]
+    assert np.all(np.isfinite(late)) and np.max(np.abs(late)) < 10
+    assert np.corrcoef(late, 0.4 * X[-20000:, 0])[0, 1] > 0.9
