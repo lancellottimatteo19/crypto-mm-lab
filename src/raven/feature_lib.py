@@ -296,6 +296,31 @@ def _flow_decay(data, times):
     return {f"s_flow_decay_{h}s": decayed_sum(ts, signed, times, h) for h in DECAY_HALF_LIVES_S}
 
 
+LATENCY_MS = (0, 10, 50, 100, 150, 200, 250, 300, 500, 1000)
+
+
+def _lat_name(h, ms):
+    return f"y_{h}_lat{ms}ms"
+
+
+@block_group("latency_targets", [_lat_name(h, ms) for h in HORIZONS for ms in LATENCY_MS])
+def _latency_targets(data, times):
+    """Targets for an order that reaches the exchange L ms after the decision at t:
+    the spot mid move from t + L to t + L + h, in bp (both mids as seen on arrival).
+    Only for studying latency: these are labels, never features."""
+    end = times[-1] + (max(HORIZONS) + 2) * S
+    q = io.load(data, "binance_spot", "bookTicker", int(times[0] - 2 * S), int(end),
+                columns=["bid_px", "ask_px"]).to_pandas()
+    ts = q["ts_local"].to_numpy()
+    lmid = np.log((q["bid_px"].to_numpy() + q["ask_px"].to_numpy()) / 2)
+    out = {}
+    for ms in LATENCY_MS:
+        start = asof(ts, lmid, times + ms * 1000)
+        for h in HORIZONS:
+            out[_lat_name(h, ms)] = (asof(ts, lmid, times + ms * 1000 + h * S) - start) * 1e4
+    return out
+
+
 BOOK_LEVELS = 10
 SNAPSHOT_EVERY_S = 600
 
