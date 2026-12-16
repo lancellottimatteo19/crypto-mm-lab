@@ -5,9 +5,13 @@ python scripts/study_latency.py <data> <out_folder> <cache_folder> [start end]
 1. Out-of-fold forecasts of the current model (ridge on queue imbalance + basis, purged
    5-fold CV on dev) are scored against the move the order would actually face: the spot
    mid from t + L to t + L + h, for L = 0 ... 1000 ms.
-2. Real L: the one-way delay to Binance, estimated from the data as the median of
-   ts_local - ts_exchange of spot trades (the order travels the same route the other way).
-   The two clocks are not synchronised, so this is an estimate.
+   Two readings per L: the model fitted for L = 0 (as it is today), and a model refitted
+   on the delayed target (what one would deploy knowing the delay).
+2. Real L: the decision at t uses quotes that left Binance one delay d earlier, and the
+   order needs another d to get there; the target is read on the VPS clock, which sees
+   the book an order meets at t + d only at t + 2d. So the L to read is the ROUND TRIP,
+   2d, with d = median of ts_local - ts_exchange of spot trades (clocks not synchronised:
+   an estimate; first version read the curve at d, which was too optimistic).
 3. Compute time of one live decision: update the inputs and predict, timed in Python.
 Writes <out_folder>/results.md and latency_curve.csv. Dev data only, nothing new is fitted
 beyond the existing model, so this adds no variant to REGISTRO's count.
@@ -81,14 +85,21 @@ def main(data, out, cache, start="2026-11-30 14:00", end="2026-12-04 10:00"):
         oof = np.full(len(d), np.nan)
         for tr, te in purged_folds(d["t"].to_numpy() / 1e6, 5, h, 1800, 60):
             oof[te] = make_pipeline(StandardScaler(), Ridge(alpha=1000)).fit(X[tr], y[tr]).predict(X[te])
+        folds = list(purged_folds(d["t"].to_numpy() / 1e6, 5, h, 1800, 60))
         for ms in fl.LATENCY_MS:
             yl = d[fl._lat_name(h, ms)].to_numpy()
+            refit = np.full(len(d), np.nan)
+            fin = np.isfinite(yl)
+            for tr, te in folds:
+                tr = tr[fin[tr]]
+                refit[te] = make_pipeline(StandardScaler(), Ridge(alpha=1000)).fit(X[tr], yl[tr]).predict(X[te])
             m = np.isfinite(yl) & np.isfinite(oof)
             ic = np.corrcoef(oof[m], yl[m])[0, 1]
             zx, zy = (oof[m] - oof[m].mean()) / oof[m].std(), (yl[m] - yl[m].mean()) / yl[m].std()
             t_ic = (zx * zy).mean() / np.sqrt(newey_west_var(zx * zy, 600))
             rows.append({"horizon_s": h, "latency_ms": ms, "n": int(m.sum()),
                          "r2_zero": 1 - np.sum((yl[m] - oof[m]) ** 2) / np.sum(yl[m] ** 2),
+                         "r2_refit": 1 - np.sum((yl[m] - refit[m]) ** 2) / np.sum(yl[m] ** 2),
                          "pearson_ic": ic, "ic_t": t_ic})
     curve = pd.DataFrame(rows)
     curve["share_of_r2_at_0"] = curve["r2_zero"] / curve.groupby("horizon_s")["r2_zero"].transform("first")
@@ -96,20 +107,26 @@ def main(data, out, cache, start="2026-11-30 14:00", end="2026-12-04 10:00"):
     med, p90 = one_way_delay_ms(data, s_us, e_us)
     t_np, t_sk = compute_time_us(table)
 
+    rt = 2 * med
     lines = [f"# Latency study: dev {start} → {end} UTC\n",
              "Model: ridge (alpha 1000) on queue imbalances + basis, out-of-fold (5 purged folds).",
-             "Target: spot mid move from t + L to t + L + h (the order reaches Binance L ms after the decision).\n",
-             f"One-way delay Binance → VPS (median of ts_local − ts_exchange on spot trades): **{med:.0f} ms**, "
-             f"90th percentile {p90:.0f} ms (clocks not synchronised: an estimate).",
+             "Target: spot mid move from t + L to t + L + h, both read on the VPS clock.",
+             "R² is pooled over all test seconds (the CV tables in experiments/ average the folds instead).\n",
+             f"One-way delay d (median of ts_local − ts_exchange on spot trades): **{med:.0f} ms**, "
+             f"90th percentile {p90:.0f} ms (clocks not synchronised: an estimate). "
+             f"An order meets the book that the VPS sees 2d later: **L ≈ {rt:.0f} ms**.",
              f"Compute time of one decision: **{t_np:.1f} µs** in numpy, {t_sk:.0f} µs through sklearn's predict.\n",
-             "| horizon | L (ms) | R² vs 0 | share of R² at L = 0 | Pearson IC | IC t (HAC) |", "|---|---|---|---|---|---|"]
+             "| horizon | L (ms) | R² vs 0 | share of R² at L = 0 | R² refitted for L | Pearson IC | IC t (HAC) |",
+             "|---|---|---|---|---|---|---|"]
     lines += [f"| {r.horizon_s} | {r.latency_ms} | {r.r2_zero:.4f} | {r.share_of_r2_at_0:.0%} | "
-              f"{r.pearson_ic:.4f} | {r.ic_t:+.1f} |" for r in curve.itertuples()]
+              f"{r.r2_refit:.4f} | {r.pearson_ic:.4f} | {r.ic_t:+.1f} |" for r in curve.itertuples()]
     for h in HORIZONS:
         c = curve[curve["horizon_s"] == h]
-        lines.append(f"\nAt the real delay (~{med:.0f} ms, interpolated) the {h} s forecast keeps "
-                     f"R² ≈ {np.interp(med, c['latency_ms'], c['r2_zero']):.4f} "
-                     f"({np.interp(med, c['latency_ms'], c['share_of_r2_at_0']):.0%} of the value at L = 0).")
+        base = c["r2_zero"].iloc[0]
+        a, b = np.interp(rt, c["latency_ms"], c["r2_zero"]), np.interp(rt, c["latency_ms"], c["r2_refit"])
+        lines.append(f"\nAt the round trip (~{rt:.0f} ms, interpolated) the {h} s forecast keeps "
+                     f"R² ≈ {a:.4f} ({a / base:.0%} of L = 0) as fitted today, {b:.4f} ({b / base:.0%}) "
+                     f"if refitted for the delay.")
     (out / "results.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
 

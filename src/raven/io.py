@@ -80,13 +80,20 @@ def load(data_dir: str | Path, venue: str, stream: str,
         raise FileNotFoundError(f"no data for {venue}/{stream} in {data_dir}")
     # Sync writes visible *.parquet.<id>.part files before atomically publishing them.
     # Passing only published files also avoids probing a temporary file locked on Windows.
-    files = [str(path) for path in folder.glob("date=*/hour=*/*.parquet")
-             if not path.name.startswith((".", "_"))]
-    dataset = ds.dataset(files, format="parquet", partitioning=PARTITIONING,
-                         partition_base_dir=str(folder))
-
     start_us = None if start is None else (start if isinstance(start, int) else to_us(start))
     end_us = None if end is None else (end if isinstance(end, int) else to_us(end))
+    # Only list the folders of the requested days: listing every day of a long archive,
+    # once per call, was a visible share of the run time (pathlib glob, 2026-12-16 profile).
+    if start_us is not None and end_us is not None:
+        paths = [p for d in _days(start_us, end_us - 1) for p in folder.glob(f"date={d}/hour=*/*.parquet")]
+    else:
+        paths = list(folder.glob("date=*/hour=*/*.parquet"))
+    paths = [p for p in paths if not p.name.startswith((".", "_"))]
+    files = [str(p) for p in paths]
+    if not files:
+        files = [str(p) for p in folder.glob("date=*/hour=*/*.parquet")][:1]   # keeps the schema
+    dataset = ds.dataset(files, format="parquet", partitioning=PARTITIONING,
+                         partition_base_dir=str(folder))
 
     # row filter: the time range on ts_local ...
     flt = None
@@ -100,6 +107,10 @@ def load(data_dir: str | Path, venue: str, stream: str,
         flt = flt & ds.field("date").isin(_days(start_us, end_us - 1))
 
     keys = EVENT_KEY.get(stream, []) if dedupe else []
+    # Compaction already keeps one copy of every event: when only compacted files are read,
+    # the (costly) de-duplication has nothing to do.
+    if paths and all(p.name == "compact.parquet" for p in paths):
+        keys = []
     if columns is not None:
         columns = ["ts_local"] + [c for c in columns + keys if c != "ts_local"]
         columns = list(dict.fromkeys(columns))      # no column twice

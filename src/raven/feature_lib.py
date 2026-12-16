@@ -76,9 +76,30 @@ def grid_feature(name, columns, needs, history_s=0):
 
 # ---------------------------------------------------------------- helpers
 
+# Several groups read the same quotes for the same hour. build_table computes all groups
+# of one hour together and sets _HOUR; _quotes then reads one wide window per venue and
+# hour once and returns slices of it (2026-12-16 profile: 21 reads -> 2 per hour).
+QUOTE_PAD_BEFORE_S, QUOTE_PAD_AFTER_S = 700, 40
+_HOUR: dict = {"start": None}
+_QUOTE_MEMO: dict = {}
+
+
 def _quotes(data, venue, start, end):
-    return io.load(data, venue, "bookTicker", int(start), int(end),
-                   columns=["bid_px", "bid_qty", "ask_px", "ask_qty"]).to_pandas()
+    h = _HOUR["start"]
+    start, end = int(start), int(end)
+    lo, hi = (h - QUOTE_PAD_BEFORE_S * S, h + HOUR + QUOTE_PAD_AFTER_S * S) if h is not None else (None, None)
+    if h is None or start < lo or end > hi:
+        return io.load(data, venue, "bookTicker", start, end,
+                       columns=["bid_px", "bid_qty", "ask_px", "ask_qty"]).to_pandas()
+    key = (str(data), venue, h)
+    if key not in _QUOTE_MEMO:
+        _QUOTE_MEMO.clear() if len(_QUOTE_MEMO) >= 2 else None       # keep this hour only
+        _QUOTE_MEMO[key] = io.load(data, venue, "bookTicker", lo, hi,
+                                   columns=["bid_px", "bid_qty", "ask_px", "ask_qty"]).to_pandas()
+    q = _QUOTE_MEMO[key]
+    ts = q["ts_local"].to_numpy()
+    a, b = np.searchsorted(ts, start, side="left"), np.searchsorted(ts, end, side="left")
+    return q.iloc[a:b].reset_index(drop=True)
 
 
 def _safe_div(a, b):
@@ -221,8 +242,7 @@ def _ofi_norm(data, times):
 @block_group("quote_rate", ["s_quote_updates_1s"])
 def _quote_rate(data, times):
     """Number of spot best-quote updates received in the last second, as log(1 + n)."""
-    q = io.load(data, "binance_spot", "bookTicker", int(times[0] - 2 * S), int(times[-1] + S),
-                columns=["bid_px"]).to_pandas()
+    q = _quotes(data, "binance_spot", times[0] - 2 * S, times[-1] + S)
     ts = q["ts_local"].to_numpy()
     return {"s_quote_updates_1s": np.log1p(window_sum(ts, np.ones(len(ts)), times, 1))}
 
@@ -309,8 +329,7 @@ def _latency_targets(data, times):
     the spot mid move from t + L to t + L + h, in bp (both mids as seen on arrival).
     Only for studying latency: these are labels, never features."""
     end = times[-1] + (max(HORIZONS) + 2) * S
-    q = io.load(data, "binance_spot", "bookTicker", int(times[0] - 2 * S), int(end),
-                columns=["bid_px", "ask_px"]).to_pandas()
+    q = _quotes(data, "binance_spot", times[0] - 2 * S, end)
     ts = q["ts_local"].to_numpy()
     lmid = np.log((q["bid_px"].to_numpy() + q["ask_px"].to_numpy()) / 2)
     out = {}
@@ -466,11 +485,19 @@ def build_table(data, start, end, columns, cache_dir=None, log=print) -> pd.Data
     first = (start - history * S) // HOUR * HOUR
     hours = range(first, end, HOUR)
     cache = Path(cache_dir) if cache_dir else None
+    log(f"groups {', '.join(blocks)}: {len(hours)} hours")
+    parts = {name: [] for name in blocks}
+    try:
+        for h in hours:                          # hour by hour, so the groups share their reads
+            _HOUR["start"] = h
+            for name in blocks:
+                parts[name].append(_block(data, BLOCK_GROUPS[name], h, cache, log))
+    finally:
+        _HOUR["start"] = None
+        _QUOTE_MEMO.clear()
     table = None
     for name in blocks:
-        log(f"group {name}: {len(hours)} hours")
-        part = pd.concat([_block(data, BLOCK_GROUPS[name], h, cache, log) for h in hours],
-                         ignore_index=True)
+        part = pd.concat(parts[name], ignore_index=True)
         table = part if table is None else table.merge(part, on="t", how="left")
     for g in grids:
         for c, v in GRID_FEATURES[g].func(table).items():

@@ -2,6 +2,7 @@
 
 Run from the repository root:   python -m pytest -q tests
 """
+import itertools
 import os
 import sys
 import time
@@ -17,6 +18,7 @@ import compact  # noqa: E402
 from raven import io  # noqa: E402
 
 HOUR_US = 3_600_000_000
+_PART_NO = itertools.count()               # Windows clocks can repeat time_ns() between calls
 T0 = io.to_us("2026-11-30 13:00")          # start of a test hour
 
 
@@ -27,7 +29,7 @@ def write_part(folder: Path, ts_values, ids=None):
     t = pa.table({"ts_local": pa.array(ts_values, pa.int64()),
                   "update_id": pa.array(ids, pa.int64()),
                   "bid_px": pa.array([100.0 + i for i in range(len(ts_values))])})
-    path = folder / f"part-{time.time_ns()}.parquet"
+    path = folder / f"part-{time.time_ns()}-{next(_PART_NO):06d}.parquet"
     pq.write_table(t, path)
     return path
 

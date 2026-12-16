@@ -122,3 +122,21 @@ def test_vectorised_decay_matches_the_loop():
         lam = np.log(2) / (half_life * 1e6)
         assert np.allclose(fl._decayed_at_events(ts, f, lam), _decay_loop(ts, f, lam),
                            rtol=1e-9, atol=1e-9)
+
+
+def test_shared_quote_read_equals_a_direct_read():
+    """The per-hour shared read must return exactly what a direct read of the window returns."""
+    from raven import io as rio
+    h = to_us("2026-12-01 14:00")
+    fl._HOUR["start"] = h
+    try:
+        for venue in ("binance_spot", "binance_um"):
+            for a, b in (("2026-12-01 14:44:00", "2026-12-01 14:49:00"), ("2026-12-01 14:47:10", "2026-12-01 15:00:30")):
+                got = fl._quotes(SAMPLE, venue, to_us(a), to_us(b))
+                want = rio.load(SAMPLE, venue, "bookTicker", to_us(a), to_us(b),
+                                columns=["bid_px", "bid_qty", "ask_px", "ask_qty"]).to_pandas()
+                assert got[["ts_local", "bid_px", "bid_qty", "ask_px", "ask_qty"]].reset_index(drop=True).equals(
+                    want[["ts_local", "bid_px", "bid_qty", "ask_px", "ask_qty"]].reset_index(drop=True))
+    finally:
+        fl._HOUR["start"] = None
+        fl._QUOTE_MEMO.clear()
